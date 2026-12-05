@@ -86,6 +86,7 @@ test('interval at interval_point locks scoring and swaps on continuous (120s for
   start(m);
   for (let i = 0; i < 15; i += 1) act(m, 'WIN_RALLY', { team: 'a' });
   assert.equal(m.live_state.phase, 'interval');
+  assert.deepEqual(m.live_state.interval_score, { a: 15, b: 0 });
   // Continuous interval must be 120 seconds (2 minutes)
   const btCont = breakCountdownInfo(m);
   assert.equal(btCont.targetSec, 120);
@@ -93,6 +94,8 @@ test('interval at interval_point locks scoring and swaps on continuous (120s for
   act(m, 'CONFIRM_INTERVAL');
   assert.equal(m.live_state.sides.left, 'b');
   assert.equal(m.live_state.phase, 'live');
+  act(m, 'WIN_RALLY', { team: 'b' });
+  assert.deepEqual(m.live_state.interval_score, { a: 15, b: 0 });
 
   // Sets interval must be 60 seconds (1 minute)
   const mSets = mk('MS', 'rally_point', 'sets', 21, 11);

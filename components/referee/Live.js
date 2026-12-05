@@ -1209,6 +1209,13 @@ export default function LiveScreen({ match, now, readOnly, pending, connected, s
               ))}
             </div>
           )}
+          {!isSets && st.interval_score && (
+            <div className="row small muted" style={{ justifyContent: 'center' }}>
+              <span className="badge">
+                Interval: {st.interval_score.a}-{st.interval_score.b}
+              </span>
+            </div>
+          )}
         </div>
         {!isSplitBelow && rallyBtn('right')}
       </div>

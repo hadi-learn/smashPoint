@@ -193,6 +193,13 @@ function BroadcastScorebug({ match, now, compact = false, showHistory = null }) 
                   </div>
                 ))}
 
+                {/* Continuous Mode Interval Score (shown before Rally History & Active Score) */}
+                {!isSets && st.interval_score && (
+                  <div className="bwf-prev-set bwf-interval-score" title="Skor Interval (Pindah Tempat)">
+                    {st.interval_score[t]}
+                  </div>
+                )}
+
                 {/* Sets Won Counter (if Sets mode) */}
                 {isSets && (
                   <div className="bwf-sets-won" title="Sets Won">
@@ -771,6 +778,14 @@ function ArenaBwfRowsBoard({ match, topTeam, bottomTeam }) {
                 </div>
               ))}
 
+            {/* Continuous Mode Interval Score Column */}
+            {!isSets && st.interval_score && (
+              <div className="arena-bwf-prev-set bwf-interval-score" title="Skor Interval (Pindah Tempat)">
+                <span className="arena-bwf-set-hdr">INT</span>
+                <span className="arena-bwf-set-val">{st.interval_score[t]}</span>
+              </div>
+            )}
+
             {/* Sets Won Column */}
             {isSets && (
               <div className="arena-bwf-sets-won">
@@ -873,6 +888,15 @@ function ArenaBroadcastProBoard({ match, leftTeam, rightTeam }) {
                 ))}
               </div>
             )}
+          </div>
+        )}
+        {!isSets && st.interval_score && (
+          <div className="arena-pro-wing-bottom">
+            <div className="arena-pro-prev-sets">
+              <span className="arena-pro-set-chip bwf-interval-score" title="Skor Interval (Pindah Tempat)">
+                INT: {st.interval_score[t]}
+              </span>
+            </div>
           </div>
         )}
       </div>

@@ -346,6 +346,13 @@ function LiveScoreCourtCard({
               ))}
             </div>
           )}
+          {match.rules.scoring_type !== 'sets' && st.interval_score && (
+            <div className="ls-set-chips">
+              <span className="ls-set-chip bwf-interval-score" title="Skor Interval (Pindah Tempat)">
+                INT: {st.interval_score[L]}-{st.interval_score[R]}
+              </span>
+            </div>
+          )}
         </div>
 
         {renderTeamSide(R, 'right')}
