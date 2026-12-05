@@ -374,16 +374,16 @@ function ArenaBoard({ match, now, previous = [], upcoming = [], theme = 'classic
     const lastSet = st.set_history[st.set_history.length - 1];
     const winScore = isSets ? st.sets[winSide] : (lastSet ? lastSet[winSide] : st.score[winSide]);
     const loseScore = isSets ? st.sets[loseSide] : (lastSet ? lastSet[loseSide] : st.score[loseSide]);
-    const prevList = (previous || []).filter((p) => p.match_number !== match.match_number).slice(-4);
-    const nextList = (upcoming || []).filter((u) => u.match_number !== match.match_number).slice(0, 5);
+    const prevList = (previous || []).filter((p) => p.match_number !== match.match_number).slice(-3);
+    const nextList = (upcoming || []).filter((u) => u.match_number !== match.match_number).slice(0, 3);
 
     overlay = (
       <div className="tv-overlay tv-finished-overlay">
-        {/* 1. TOP SECTION: Up to 4 Previous Matches on this Court (smaller) */}
+        {/* 1. TOP SECTION: Up to 3 Previous Matches on this Court */}
         {prevList.length > 0 && (
           <div className="tv-sched-section prev-section">
             <div className="tv-sched-header">
-              <span>⏮ RIWAYAT PERTANDINGAN SEBELUMNYA (LAPANGAN {match.court_number})</span>
+              <span>⏮ 3 PERTANDINGAN SEBELUMNYA (LAPANGAN {match.court_number})</span>
               <span className="tv-sched-count">{prevList.length} SELESAI</span>
             </div>
             <div className="tv-prev-list">
@@ -394,8 +394,7 @@ function ArenaBoard({ match, now, previous = [], upcoming = [], theme = 'classic
                 const seedB = teamSeedText(p.team_b_details);
                 return (
                   <div key={p.match_number} className="tv-prev-row">
-                    <span className="tv-prev-id">{p.match_number}</span>
-                    <span className="tv-prev-cat">{p.category_name} · {p.discipline}</span>
+                    <span className="tv-sched-disc">{p.discipline}</span>
                     <span className="tv-prev-teams">
                       <span className={aWon ? 'won' : 'lost'}>
                         {aWon && '🏆 '}
@@ -491,13 +490,7 @@ function ArenaBoard({ match, now, previous = [], upcoming = [], theme = 'classic
                 return (
                   <div key={u.match_number} className={`tv-next-row ${isNextUp ? 'highlight-next' : ''}`}>
                     <div className="tv-next-left">
-                      {isNextUp ? (
-                        <span className="tv-next-badge">🔥 SELANJUTNYA · HARAP BERSIAP</span>
-                      ) : (
-                        <span className="tv-next-queue">ANTREAN #{idx + 1}</span>
-                      )}
-                      <span className="tv-next-id">{u.match_number}</span>
-                      <span className="tv-next-cat">{u.category_name} · {u.discipline}</span>
+                      <span className="tv-sched-disc">{u.discipline}</span>
                     </div>
                     <div className="tv-next-teams">
                       <span className="tv-next-team-a">
@@ -513,7 +506,7 @@ function ArenaBoard({ match, now, previous = [], upcoming = [], theme = 'classic
                       </span>
                     </div>
                     <div className="tv-next-time">
-                      {[u.scheduled_date, u.scheduled_time].filter(Boolean).join(' · ') || 'Segera'}
+                      {u.scheduled_time || 'Segera'}
                     </div>
                   </div>
                 );
@@ -1110,7 +1103,52 @@ function ObsOverlayView({ match, now, bgMode, showHistory = null }) {
   );
 }
 
-function Idle({ court, previous = [], upcoming = [], isObs, bgMode }) {
+const DEFAULT_APP_BRANDING =
+  'SmashPoint - Scoring Digital Badminton - Developed by: Mas Hadi - Hubungi: WA 081908198538';
+
+function SponsorBanner({ sponsorsConfig, now }) {
+  if (sponsorsConfig?.show_on_idle === false) return null;
+  const activeSponsors = Array.isArray(sponsorsConfig?.sponsors) ? sponsorsConfig.sponsors : [];
+  const defaultText = sponsorsConfig?.default_branding?.text || DEFAULT_APP_BRANDING;
+  const defaultLogo = sponsorsConfig?.default_branding?.logo_url || '';
+
+  if (activeSponsors.length === 0) {
+    return (
+      <div className="tv-sponsor-bar default-branding">
+        {defaultLogo && <img src={defaultLogo} alt="Logo" className="tv-sponsor-default-logo" />}
+        <span className="tv-sponsor-default-text">{defaultText}</span>
+      </div>
+    );
+  }
+
+  const rotSec = Math.max(4, Number(sponsorsConfig?.display_rotation_sec) || 12);
+  const idx = Math.floor((now || Date.now()) / (rotSec * 1000)) % activeSponsors.length;
+  const featured = activeSponsors[idx];
+
+  return (
+    <div className="tv-sponsor-bar">
+      <div className="tv-sponsor-featured">
+        <span className="tv-sponsor-tier-badge">{featured.tier || 'Sponsor'}</span>
+        {featured.logo_url && <img src={featured.logo_url} alt={featured.name} className="tv-sponsor-logo" />}
+        <div className="tv-sponsor-meta">
+          <span className="tv-sponsor-name">{featured.name}</span>
+          {featured.tagline && <span className="tv-sponsor-tagline">{featured.tagline}</span>}
+        </div>
+      </div>
+      {activeSponsors.length > 1 && (
+        <div className="tv-sponsor-strip">
+          {activeSponsors.map((sp, i) => (
+            <div key={sp.id} className={`tv-sponsor-pill ${i === idx ? 'active' : ''}`} title={sp.name}>
+              {sp.logo_url ? <img src={sp.logo_url} alt={sp.name} /> : <span>{sp.name}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Idle({ court, previous = [], upcoming = [], isObs, bgMode, sponsorsConfig, now }) {
   if (isObs) {
     return (
       <div className={`obs-canvas bg-${bgMode}`}>
@@ -1130,94 +1168,115 @@ function Idle({ court, previous = [], upcoming = [], isObs, bgMode }) {
       </div>
     );
   }
-  const prevList = (previous || []).slice(-4);
-  const nextList = (upcoming || []).slice(0, 5);
+  const prevList = (previous || []).slice(-3);
+  const nextList = (upcoming || []).slice(0, 3);
+
+  const activeSponsors = sponsorsConfig?.show_on_idle !== false && Array.isArray(sponsorsConfig?.sponsors) ? sponsorsConfig.sponsors : [];
+  const rotSec = Number(sponsorsConfig?.display_rotation_sec) || 0;
+  // When sponsors exist and rotation > 0, periodically show a full Sponsor Spotlight every ~3rd cycle while keeping schedule primary
+  const cycleIdx = activeSponsors.length > 0 && rotSec > 0 ? Math.floor((now || Date.now()) / (rotSec * 1000)) : 0;
+  const showSpotlight = activeSponsors.length > 0 && rotSec > 0 && (prevList.length > 0 || nextList.length > 0) && cycleIdx % 3 === 2;
+  const spotlightSponsor = showSpotlight ? activeSponsors[Math.floor(cycleIdx / 3) % activeSponsors.length] : null;
 
   return (
-    <div className="tv-idle">
-      <div className="big">COURT {court}</div>
-      {prevList.length > 0 && (
-        <div className="tv-sched-section prev-section" style={{ width: '92vw', maxWidth: '92vw' }}>
-          <div className="tv-sched-header">
-            <span>⏮ RIWAYAT PERTANDINGAN SEBELUMNYA</span>
-            <span className="tv-sched-count">{prevList.length} SELESAI</span>
-          </div>
-          <div className="tv-prev-list">
-            {prevList.map((p) => {
-              const aWon = p.winner === 'a';
-              const bWon = p.winner === 'b';
-              const seedA = teamSeedText(p.team_a_details);
-              const seedB = teamSeedText(p.team_b_details);
-              return (
-                <div key={p.match_number} className="tv-prev-row">
-                  <span className="tv-prev-id">{p.match_number}</span>
-                  <span className="tv-prev-cat">{p.category_name} · {p.discipline}</span>
-                  <span className="tv-prev-teams">
-                    <span className={aWon ? 'won' : 'lost'}>
-                      {aWon && '🏆 '}
-                      {p.team_a}
-                      {seedA ? <span className="tv-inline-seed">{seedA}</span> : null}
-                    </span>
-                    <span className="tv-prev-vs">vs</span>
-                    <span className={bWon ? 'won' : 'lost'}>
-                      {bWon && '🏆 '}
-                      {p.team_b}
-                      {seedB ? <span className="tv-inline-seed">{seedB}</span> : null}
-                    </span>
-                  </span>
-                  {renderPreviousScore(p)}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-      {nextList.length ? (
-        <div className="tv-sched-section next-section" style={{ width: '92vw', maxWidth: '92vw' }}>
-          <div className="tv-sched-header next">
-            <span>⏭ JADWAL PERTANDINGAN BERIKUTNYA DI LAPANGAN {court}</span>
-            <span className="tv-sched-count">{nextList.length} ANTREAN</span>
-          </div>
-          <div className="tv-next-list">
-            {nextList.map((u, idx) => {
-              const isNextUp = idx === 0;
-              const seedA = teamSeedText(u.team_a_details);
-              const seedB = teamSeedText(u.team_b_details);
-              return (
-                <div key={u.match_number} className={`tv-next-row ${isNextUp ? 'highlight-next' : ''}`}>
-                  <div className="tv-next-left">
-                    {isNextUp ? (
-                      <span className="tv-next-badge">🔥 SELANJUTNYA · HARAP BERSIAP</span>
-                    ) : (
-                      <span className="tv-next-queue">ANTREAN #{idx + 1}</span>
-                    )}
-                    <span className="tv-next-id">{u.match_number}</span>
-                    <span className="tv-next-cat">{u.category_name} · {u.discipline}</span>
-                  </div>
-                  <div className="tv-next-teams">
-                    <span className="tv-next-team-a">
-                      {u.team_a}
-                      {seedA ? <span className="tv-inline-seed">{seedA}</span> : null}
-                      {u.team_a_club ? <small> ({u.team_a_club})</small> : ''}
-                    </span>
-                    <span className="tv-next-vs">VS</span>
-                    <span className="tv-next-team-b">
-                      {u.team_b}
-                      {seedB ? <span className="tv-inline-seed">{seedB}</span> : null}
-                      {u.team_b_club ? <small> ({u.team_b_club})</small> : ''}
-                    </span>
-                  </div>
-                  <div className="tv-next-time">
-                    {[u.scheduled_date, u.scheduled_time].filter(Boolean).join(' · ') || 'Segera'}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+    <div className="tv-idle tv-idle-compact">
+      <div className="tv-idle-header">
+        <div className="big">COURT {court}</div>
+        <div className="tv-idle-subtitle">MENUNGGU PERTANDINGAN</div>
+      </div>
+
+      {spotlightSponsor ? (
+        <div className="tv-sponsor-spotlight">
+          <div className="tv-sponsor-spotlight-badge">🤝 DIDUKUNG OLEH · {spotlightSponsor.tier || 'SPONSOR'}</div>
+          {spotlightSponsor.logo_url && (
+            <img src={spotlightSponsor.logo_url} alt={spotlightSponsor.name} className="tv-sponsor-spotlight-logo" />
+          )}
+          <div className="tv-sponsor-spotlight-name">{spotlightSponsor.name}</div>
+          {spotlightSponsor.tagline && <div className="tv-sponsor-spotlight-tagline">{spotlightSponsor.tagline}</div>}
         </div>
       ) : (
-        <div style={{ fontSize: '2.2vw', color: '#64748b' }}>Menunggu pertandingan aktif di lapangan ini…</div>
+        <div className="tv-idle-schedules">
+          {prevList.length > 0 && (
+            <div className="tv-sched-section prev-section">
+              <div className="tv-sched-header">
+                <span>⏮ 3 PERTANDINGAN SEBELUMNYA</span>
+                <span className="tv-sched-count">{prevList.length} SELESAI</span>
+              </div>
+              <div className="tv-prev-list">
+                {prevList.map((p) => {
+                  const aWon = p.winner === 'a';
+                  const bWon = p.winner === 'b';
+                  const seedA = teamSeedText(p.team_a_details);
+                  const seedB = teamSeedText(p.team_b_details);
+                  return (
+                    <div key={p.match_number} className="tv-prev-row">
+                      <span className="tv-sched-disc">{p.discipline}</span>
+                      <span className="tv-prev-teams">
+                        <span className={aWon ? 'won' : 'lost'}>
+                          {aWon && '🏆 '}
+                          {p.team_a}
+                          {seedA ? <span className="tv-inline-seed">{seedA}</span> : null}
+                          {p.team_a_club ? <small> ({p.team_a_club})</small> : ''}
+                        </span>
+                        <span className="tv-prev-vs">vs</span>
+                        <span className={bWon ? 'won' : 'lost'}>
+                          {bWon && '🏆 '}
+                          {p.team_b}
+                          {seedB ? <span className="tv-inline-seed">{seedB}</span> : null}
+                          {p.team_b_club ? <small> ({p.team_b_club})</small> : ''}
+                        </span>
+                      </span>
+                      {renderPreviousScore(p)}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {nextList.length ? (
+            <div className="tv-sched-section next-section">
+              <div className="tv-sched-header next">
+                <span>⏭ 3 PERTANDINGAN BERIKUTNYA</span>
+                <span className="tv-sched-count">{nextList.length} ANTREAN</span>
+              </div>
+              <div className="tv-next-list">
+                {nextList.map((u, idx) => {
+                  const isNextUp = idx === 0;
+                  const seedA = teamSeedText(u.team_a_details);
+                  const seedB = teamSeedText(u.team_b_details);
+                  return (
+                    <div key={u.match_number} className={`tv-next-row ${isNextUp ? 'highlight-next' : ''}`}>
+                      <div className="tv-next-left">
+                        <span className="tv-sched-disc">{u.discipline}</span>
+                      </div>
+                      <div className="tv-next-teams">
+                        <span className="tv-next-team-a">
+                          {u.team_a}
+                          {seedA ? <span className="tv-inline-seed">{seedA}</span> : null}
+                          {u.team_a_club ? <small> ({u.team_a_club})</small> : ''}
+                        </span>
+                        <span className="tv-next-vs">VS</span>
+                        <span className="tv-next-team-b">
+                          {u.team_b}
+                          {seedB ? <span className="tv-inline-seed">{seedB}</span> : null}
+                          {u.team_b_club ? <small> ({u.team_b_club})</small> : ''}
+                        </span>
+                      </div>
+                      <div className="tv-next-time">
+                        {u.scheduled_time || 'Segera'}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : (
+            <div style={{ fontSize: '2.2vw', color: '#64748b' }}>Menunggu pertandingan aktif di lapangan ini…</div>
+          )}
+        </div>
       )}
+
+      <SponsorBanner sponsorsConfig={sponsorsConfig} now={now} />
     </div>
   );
 }
@@ -1362,6 +1421,7 @@ function Display() {
   const [upcoming, setUpcoming] = useState([]);
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState(null);
+  const [sponsorsConfig, setSponsorsConfig] = useState(null);
   const now = useNow(1000);
 
   const selectArenaTheme = (nextTheme) => {
@@ -1391,7 +1451,10 @@ function Display() {
   }, [mode]);
 
   useEffect(() => {
-    api('/api/config').then((c) => c?.court_count && setCourtCount(c.court_count));
+    api('/api/config').then((c) => {
+      if (c?.court_count) setCourtCount(c.court_count);
+      if (c?.sponsors_config) setSponsorsConfig(c.sponsors_config);
+    });
   }, []);
 
   useEffect(() => {
@@ -1472,16 +1535,19 @@ function Display() {
       if (matchId && m.match_number === matchId.toUpperCase()) setMatch(m);
     };
     const onDisconnect = () => setConnected(false);
+    const onSponsors = (cfg) => setSponsorsConfig(cfg);
     s.on('connect', subscribe);
     s.on('disconnect', onDisconnect);
     s.on('court:state', onCourt);
     s.on('match:state', onMatch);
+    s.on('sponsors:updated', onSponsors);
     if (s.connected) subscribe();
     return () => {
       s.off('connect', subscribe);
       s.off('disconnect', onDisconnect);
       s.off('court:state', onCourt);
       s.off('match:state', onMatch);
+      s.off('sponsors:updated', onSponsors);
     };
   }, [court, matchId]);
 
@@ -1677,7 +1743,15 @@ function Display() {
             />
           )
         ) : (
-          <Idle court={court || '-'} previous={previous} upcoming={upcoming} isObs={isObs} bgMode={bgMode} />
+          <Idle
+            court={court || '-'}
+            previous={previous}
+            upcoming={upcoming}
+            isObs={isObs}
+            bgMode={bgMode}
+            sponsorsConfig={sponsorsConfig}
+            now={now}
+          />
         ))}
 
       {!isObs && (

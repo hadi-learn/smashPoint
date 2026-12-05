@@ -14,6 +14,7 @@ import { Store, StoreError } from './lib/server/store.js';
 import { AdminAuth } from './lib/server/auth.js';
 import { ProfileManager } from './lib/server/profiles.js';
 import { RefereeRoster } from './lib/server/referees.js';
+import { SponsorManager } from './lib/server/sponsors.js';
 import { SheetsExporter, RESULT_HEADER, LOG_HEADER, resultRow, formatLogRow } from './lib/server/sheetsExporter.js';
 import { ingest, parseDelimited, toCsv, COLUMNS, OPTIONAL_COLUMNS } from './lib/server/ingest.js';
 
@@ -56,6 +57,7 @@ const store = new Store({
 });
 const adminAuth = new AdminAuth({ dataDir: path.join(ROOT, 'data'), defaultUsername: ADMIN_USERNAME, defaultPassword: ADMIN_PIN });
 const refereeRoster = new RefereeRoster({ dataDir: path.join(ROOT, 'data') });
+const sponsorManager = new SponsorManager({ dataDir: path.join(ROOT, 'data') });
 const sheetsExporter = new SheetsExporter({
   exportDir: profileManager.exportDirFor(),
   dataDir: profileManager.dataDirFor(),
@@ -468,7 +470,10 @@ async function handleApi(req, res, url) {
   const parts = pathname.split('/').filter(Boolean); // ['api', ...]
 
   if (pathname === '/api/health') return send(res, 200, { ok: true, time: new Date().toISOString(), matches: Object.keys(store.matches).length, active_profile: profileManager.activeProfile(store) });
-  if (pathname === '/api/config') return send(res, 200, { court_count: COURT_COUNT, heartbeat_ms: HEARTBEAT_MS, lock_timeout_ms: LOCK_TIMEOUT_MS, active_profile: profileManager.activeProfile(store), referees_count: refereeRoster.list(true).length });
+  if (pathname === '/api/config') return send(res, 200, { court_count: COURT_COUNT, heartbeat_ms: HEARTBEAT_MS, lock_timeout_ms: LOCK_TIMEOUT_MS, active_profile: profileManager.activeProfile(store), referees_count: refereeRoster.list(true).length, sponsors_config: sponsorManager.publicConfig() });
+  if (pathname === '/api/sponsors' && method === 'GET') {
+    return send(res, 200, { ok: true, ...sponsorManager.publicConfig() });
+  }
   if (pathname === '/api/referees' && method === 'GET') {
     return send(res, 200, { ok: true, referees: refereeRoster.list(true) });
   }
@@ -588,6 +593,43 @@ async function handleApi(req, res, url) {
       io.emit('referees:updated', { referees: refereeRoster.list(true) });
       sheetsExporter.pushReferees(refereeRoster.list(false)).catch(() => {});
       return send(res, 200, { ok: true, referees: refereeRoster.list(false) });
+    }
+  }
+
+  if (pathname === '/api/admin/sponsors' && method === 'GET') {
+    return send(res, 200, { ok: true, ...sponsorManager.getAll() });
+  }
+  if (pathname === '/api/admin/sponsors' && method === 'POST') {
+    const b = await readBody(req);
+    const created = sponsorManager.addSponsor(b);
+    io.emit('sponsors:updated', sponsorManager.publicConfig());
+    return send(res, 200, { ok: true, sponsor: created, ...sponsorManager.getAll() });
+  }
+  if (pathname === '/api/admin/sponsors/settings' && method === 'PATCH') {
+    const b = await readBody(req);
+    const updated = sponsorManager.updateDisplaySettings(b);
+    io.emit('sponsors:updated', sponsorManager.publicConfig());
+    return send(res, 200, { ok: true, ...updated });
+  }
+  if (pathname === '/api/admin/sponsors/branding' && method === 'PATCH') {
+    const actor = adminAuth.mustVerifyRequest(req, { requireSuper: true });
+    const b = await readBody(req);
+    const default_branding = sponsorManager.updateDefaultBranding(actor, b);
+    io.emit('sponsors:updated', sponsorManager.publicConfig());
+    return send(res, 200, { ok: true, default_branding, ...sponsorManager.getAll() });
+  }
+  if (parts[1] === 'admin' && parts[2] === 'sponsors' && parts[3]) {
+    const sponsorId = decodeURIComponent(parts[3]);
+    if (method === 'PATCH') {
+      const b = await readBody(req);
+      const updated = sponsorManager.updateSponsor(sponsorId, b);
+      io.emit('sponsors:updated', sponsorManager.publicConfig());
+      return send(res, 200, { ok: true, sponsor: updated, ...sponsorManager.getAll() });
+    }
+    if (method === 'DELETE') {
+      sponsorManager.deleteSponsor(sponsorId);
+      io.emit('sponsors:updated', sponsorManager.publicConfig());
+      return send(res, 200, { ok: true, ...sponsorManager.getAll() });
     }
   }
 

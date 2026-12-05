@@ -8,6 +8,7 @@ import { ProfileManager } from '../lib/server/profiles.js';
 import { RefereeRoster } from '../lib/server/referees.js';
 import { SheetsExporter, resultRow, formatLogRow, RESULT_HEADER, LOG_HEADER } from '../lib/server/sheetsExporter.js';
 import { ingest, SCORING_PRESETS } from '../lib/server/ingest.js';
+import { SponsorManager, DEFAULT_BRANDING_TEXT } from '../lib/server/sponsors.js';
 import {
   breakCountdownInfo,
   BWF_INTERVAL_SECONDS,
@@ -1085,4 +1086,40 @@ test('Ingest Tournament Planner / SI PBSI format with smart adapter and scoring 
   assert.equal(m2.teams.team_a.club, 'PB Exist');
   assert.equal(m2.teams.team_a.details, '2');
   assert.equal(m2.teams.team_b.club, 'PB Jaya Raya');
+});
+
+test('SponsorManager: CRUD sponsors, default branding fallback, and Super Admin RBAC for branding', () => {
+  const dir = fs.mkdtempSync(path.join(process.cwd(), 'tests', '.tmp-sponsor-'));
+  const sm = new SponsorManager({ dataDir: dir });
+
+  // 1. Default branding text matches exact SmashPoint info when no sponsors exist
+  const pub0 = sm.publicConfig();
+  assert.equal(pub0.sponsors.length, 0);
+  assert.equal(pub0.default_branding.text, DEFAULT_BRANDING_TEXT);
+  assert.match(pub0.default_branding.text, /SmashPoint - Scoring Digital Badminton - Developed by: Mas Hadi - Hubungi: WA 081908198538/);
+
+  // 2. Operational admin cannot update default_branding
+  assert.throws(
+    () => sm.updateDefaultBranding({ username: 'op1', role: 'admin' }, { text: 'Hacked Text' }),
+    /Hanya Super Admin/
+  );
+
+  // 3. Super Admin can update default_branding
+  const updatedBranding = sm.updateDefaultBranding({ username: 'super', role: 'super_admin' }, { text: 'Custom Turnamen Branding' });
+  assert.equal(updatedBranding.text, 'Custom Turnamen Branding');
+
+  // 4. Sponsors CRUD (available to any admin via routes)
+  const s1 = sm.addSponsor({ name: 'PT Sumber Jaya', tier: 'Sponsor Utama', tagline: 'Maju Bersama', logo_url: 'https://example.com/logo.png' });
+  const s2 = sm.addSponsor({ name: 'Toko Sport', tier: 'Donatur', active: false });
+  assert.equal(sm.publicConfig().sponsors.length, 1); // only active sponsors in publicConfig
+  assert.equal(sm.publicConfig().sponsors[0].name, 'PT Sumber Jaya');
+
+  sm.updateSponsor(s2.id, { active: true });
+  assert.equal(sm.publicConfig().sponsors.length, 2);
+
+  sm.deleteSponsor(s1.id);
+  assert.equal(sm.publicConfig().sponsors.length, 1);
+  assert.equal(sm.publicConfig().sponsors[0].id, s2.id);
+
+  fs.rmSync(dir, { recursive: true, force: true });
 });

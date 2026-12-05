@@ -5763,6 +5763,385 @@ function GroupedMatchBoard({ matches, now, onEdit, onViewDetail, onLogs, prefs, 
   );
 }
 
+async function resizeLogoFileToDataUrl(file, maxDim = 420) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Format gambar tidak valid'));
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function SponsorSettingsPanel({ token, currentUser, notify }) {
+  const isSuper = currentUser?.role === 'super_admin';
+  const [sponsors, setSponsors] = useState([]);
+  const [showOnIdle, setShowOnIdle] = useState(true);
+  const [rotationSec, setRotationSec] = useState(12);
+  const [brandingText, setBrandingText] = useState('');
+  const [brandingLogo, setBrandingLogo] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+
+  // Add / Edit sponsor form
+  const [editingId, setEditingId] = useState(null);
+  const [name, setName] = useState('');
+  const [tier, setTier] = useState('Sponsor');
+  const [tagline, setTagline] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const r = await api('/api/admin/sponsors', { pin: token });
+    setLoading(false);
+    if (r.ok) {
+      setSponsors(r.sponsors || []);
+      setShowOnIdle(r.show_on_idle !== false);
+      setRotationSec(r.display_rotation_sec ?? 12);
+      setBrandingText(r.default_branding?.text || '');
+      setBrandingLogo(r.default_branding?.logo_url || '');
+    }
+  }, [token]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const resetForm = () => {
+    setEditingId(null);
+    setName('');
+    setTier('Sponsor');
+    setTagline('');
+    setLogoUrl('');
+  };
+
+  const saveSponsor = async (e) => {
+    e.preventDefault();
+    if (!name.trim()) return notify('error', 'Nama sponsor / donatur wajib diisi');
+    setBusy(true);
+    const r = editingId
+      ? await api(`/api/admin/sponsors/${encodeURIComponent(editingId)}`, {
+          method: 'PATCH',
+          pin: token,
+          body: { name: name.trim(), tier, tagline: tagline.trim(), logo_url: logoUrl.trim() },
+        })
+      : await api('/api/admin/sponsors', {
+          method: 'POST',
+          pin: token,
+          body: { name: name.trim(), tier, tagline: tagline.trim(), logo_url: logoUrl.trim() },
+        });
+    setBusy(false);
+    if (!r.ok) return notify('error', r.error || 'Gagal menyimpan sponsor');
+    setSponsors(r.sponsors || []);
+    resetForm();
+    notify('ok', editingId ? 'Data sponsor diperbarui' : 'Sponsor berhasil ditambahkan');
+  };
+
+  const toggleActive = async (sp) => {
+    const r = await api(`/api/admin/sponsors/${encodeURIComponent(sp.id)}`, {
+      method: 'PATCH',
+      pin: token,
+      body: { active: sp.active === false },
+    });
+    if (!r.ok) return notify('error', r.error || 'Gagal mengubah status sponsor');
+    setSponsors(r.sponsors || []);
+  };
+
+  const removeSponsor = async (sp) => {
+    if (!window.confirm(`Hapus sponsor "${sp.name}"?`)) return;
+    const r = await api(`/api/admin/sponsors/${encodeURIComponent(sp.id)}`, {
+      method: 'DELETE',
+      pin: token,
+    });
+    if (!r.ok) return notify('error', r.error || 'Gagal menghapus sponsor');
+    setSponsors(r.sponsors || []);
+    if (editingId === sp.id) resetForm();
+    notify('ok', `Sponsor "${sp.name}" dihapus`);
+  };
+
+  const saveDisplaySettings = async () => {
+    setBusy(true);
+    const r = await api('/api/admin/sponsors/settings', {
+      method: 'PATCH',
+      pin: token,
+      body: { show_on_idle: showOnIdle, display_rotation_sec: Number(rotationSec) || 0 },
+    });
+    setBusy(false);
+    if (!r.ok) return notify('error', r.error || 'Gagal menyimpan pengaturan tampilan');
+    notify('ok', 'Pengaturan tampilan sponsor disimpan');
+  };
+
+  const saveBranding = async (e) => {
+    e.preventDefault();
+    if (!isSuper) return;
+    setBusy(true);
+    const r = await api('/api/admin/sponsors/branding', {
+      method: 'PATCH',
+      pin: token,
+      body: { text: brandingText.trim(), logo_url: brandingLogo.trim() },
+    });
+    setBusy(false);
+    if (!r.ok) return notify('error', r.error || 'Gagal menyimpan branding default');
+    notify('ok', 'Informasi default aplikasi diperbarui (Super Admin)');
+  };
+
+  return (
+    <div className="col" style={{ gap: '1rem' }}>
+      <div className="card col">
+        <div className="row">
+          <div>
+            <h3 style={{ margin: 0 }}>🤝 Sponsor &amp; Donatur Turnamen</h3>
+            <p className="small muted" style={{ margin: '.25rem 0 0' }}>
+              Ditampilkan pada layar lapangan (<span className="mono">/display</span>) saat menunggu pertandingan dimulai. Dapat dikelola oleh semua Admin.
+            </p>
+          </div>
+          <div className="spacer" />
+          <span className="badge cyan">{sponsors.filter((s) => s.active !== false).length} Aktif</span>
+        </div>
+
+        <div className="row" style={{ background: '#0a1328', padding: '.75rem 1rem', borderRadius: 10, border: '1px solid var(--line)', gap: '1rem', flexWrap: 'wrap' }}>
+          <label className="row small" style={{ gap: '.5rem', cursor: 'pointer', fontWeight: 700 }}>
+            <input type="checkbox" checked={showOnIdle} onChange={(e) => setShowOnIdle(e.target.checked)} />
+            Tampilkan sponsor di layar lapangan saat menunggu pertandingan
+          </label>
+          <label className="row small" style={{ gap: '.5rem', fontWeight: 700 }}>
+            Rotasi Spotlight (detik):
+            <input
+              type="number"
+              className="input"
+              style={{ width: 90, padding: '.3rem .5rem' }}
+              min={0}
+              max={300}
+              value={rotationSec}
+              onChange={(e) => setRotationSec(e.target.value)}
+            />
+            <span className="muted">(0 = hanya bar bawah)</span>
+          </label>
+          <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={saveDisplaySettings}>
+            💾 Simpan Pengaturan Tampil
+          </button>
+        </div>
+
+        <form onSubmit={saveSponsor} className="col" style={{ background: '#0b142a', padding: '1rem', borderRadius: 12, border: '1px solid var(--line)', gap: '.75rem' }}>
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <b className="small" style={{ color: 'var(--gold)' }}>
+              {editingId ? '✏️ Edit Sponsor / Donatur' : '➕ Tambah Sponsor / Donatur Baru'}
+            </b>
+            {editingId && (
+              <button type="button" className="btn btn-sm" onClick={resetForm}>
+                Batal Edit
+              </button>
+            )}
+          </div>
+          <div className="row" style={{ gap: '.75rem', flexWrap: 'wrap' }}>
+            <label className="field" style={{ flex: '2 1 240px', margin: 0 }}>
+              Nama Perusahaan / Sponsor / Donatur *
+              <input
+                className="input"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Contoh: PT Sumber Makmur / Yonex Indonesia"
+                required
+              />
+            </label>
+            <label className="field" style={{ flex: '1 1 160px', margin: 0 }}>
+              Kategori / Tier
+              <select className="input" value={tier} onChange={(e) => setTier(e.target.value)}>
+                <option value="Sponsor Utama">Sponsor Utama</option>
+                <option value="Sponsor">Sponsor</option>
+                <option value="Donatur">Donatur</option>
+              </select>
+            </label>
+            <label className="field" style={{ flex: '2 1 240px', margin: 0 }}>
+              Tagline / Pesan Singkat (opsional)
+              <input
+                className="input"
+                value={tagline}
+                onChange={(e) => setTagline(e.target.value)}
+                placeholder="Contoh: Mendukung Prestasi Bulutangkis Daerah"
+              />
+            </label>
+          </div>
+          <div className="row" style={{ gap: '.75rem', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            <label className="field" style={{ flex: '2 1 280px', margin: 0 }}>
+              URL Logo Perusahaan (atau upload gambar di kanan)
+              <input
+                className="input"
+                value={logoUrl}
+                onChange={(e) => setLogoUrl(e.target.value)}
+                placeholder="https://... atau upload file gambar PNG/JPG"
+              />
+            </label>
+            <label className="field" style={{ flex: '1 1 220px', margin: 0 }}>
+              Upload Logo (PNG/JPG/SVG)
+              <input
+                type="file"
+                className="input"
+                accept="image/*"
+                onChange={async (e) => {
+                  const f = e.target.files?.[0];
+                  if (!f) return;
+                  try {
+                    const dataUrl = await resizeLogoFileToDataUrl(f, 420);
+                    setLogoUrl(dataUrl);
+                  } catch (err) {
+                    notify('error', err.message || 'Gagal memproses logo');
+                  }
+                }}
+              />
+            </label>
+            {logoUrl && (
+              <div style={{ background: '#fff', padding: 4, borderRadius: 8, height: 42, display: 'flex', alignItems: 'center' }}>
+                <img src={logoUrl} alt="Preview Logo" style={{ maxHeight: 34, maxWidth: 110, objectFit: 'contain' }} />
+              </div>
+            )}
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {editingId ? '💾 Simpan Perubahan' : '➕ Tambah Sponsor'}
+            </button>
+          </div>
+        </form>
+
+        {loading ? (
+          <div className="small muted">Memuat daftar sponsor…</div>
+        ) : sponsors.length === 0 ? (
+          <div className="notice ok small">
+            Belum ada sponsor turnamen yang ditambahkan. Saat menunggu pertandingan, layar lapangan akan otomatis menampilkan <b>Informasi Default Aplikasi</b> di bawah ini.
+          </div>
+        ) : (
+          <div className="col" style={{ gap: '.5rem' }}>
+            {sponsors.map((sp) => (
+              <div
+                key={sp.id}
+                className="row"
+                style={{
+                  background: '#0a1328',
+                  padding: '.65rem .9rem',
+                  borderRadius: 10,
+                  border: `1px solid ${sp.active === false ? 'rgba(148,163,184,.2)' : 'rgba(250,204,21,.3)'}`,
+                  opacity: sp.active === false ? 0.6 : 1,
+                  gap: '.8rem',
+                  flexWrap: 'wrap',
+                }}
+              >
+                {sp.logo_url ? (
+                  <img
+                    src={sp.logo_url}
+                    alt={sp.name}
+                    style={{ height: 40, width: 72, objectFit: 'contain', background: '#fff', borderRadius: 6, padding: 3 }}
+                  />
+                ) : (
+                  <div className="badge" style={{ height: 40, minWidth: 72, justifyContent: 'center' }}>NO LOGO</div>
+                )}
+                <div className="col" style={{ gap: '.15rem', flex: 1, minWidth: 180 }}>
+                  <div className="row" style={{ gap: '.5rem' }}>
+                    <b>{sp.name}</b>
+                    <span className="badge gold">{sp.tier}</span>
+                    {sp.active === false && <span className="badge">Nonaktif</span>}
+                  </div>
+                  {sp.tagline && <span className="small muted">{sp.tagline}</span>}
+                </div>
+                <div className="row" style={{ gap: '.4rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      setEditingId(sp.id);
+                      setName(sp.name || '');
+                      setTier(sp.tier || 'Sponsor');
+                      setTagline(sp.tagline || '');
+                      setLogoUrl(sp.logo_url || '');
+                    }}
+                  >
+                    ✏️ Edit
+                  </button>
+                  <button type="button" className="btn btn-sm" onClick={() => toggleActive(sp)}>
+                    {sp.active === false ? '▶ Aktifkan' : '⏸ Nonaktifkan'}
+                  </button>
+                  <button type="button" className="btn btn-sm btn-red" onClick={() => removeSponsor(sp)}>
+                    🗑 Hapus
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Super Admin Only: Default App Branding when no sponsors exist */}
+      {isSuper && (
+        <div className="card col" style={{ borderColor: 'rgba(250,204,21,0.4)' }}>
+          <div className="row">
+            <div>
+              <h3 style={{ margin: 0 }}>👑 Informasi Default Aplikasi (Khusus Super Admin)</h3>
+              <p className="small muted" style={{ margin: '.25rem 0 0' }}>
+                Ditampilkan otomatis di layar lapangan jika belum ada sponsor aktif. Hanya dapat diubah oleh <b>Super Admin</b>.
+              </p>
+            </div>
+          </div>
+          <form onSubmit={saveBranding} className="col" style={{ gap: '.75rem' }}>
+            <label className="field">
+              Teks Informasi / Sponsor Default
+              <input
+                className="input"
+                value={brandingText}
+                onChange={(e) => setBrandingText(e.target.value)}
+                placeholder="SmashPoint - Scoring Digital Badminton - Developed by: Mas Hadi - Hubungi: WA 081908198538"
+                required
+              />
+            </label>
+            <div className="row" style={{ gap: '.75rem', alignItems: 'flex-end', flexWrap: 'wrap' }}>
+              <label className="field" style={{ flex: '1 1 280px', margin: 0 }}>
+                URL / Upload Logo Default (opsional)
+                <input
+                  className="input"
+                  value={brandingLogo}
+                  onChange={(e) => setBrandingLogo(e.target.value)}
+                  placeholder="Kosongkan jika hanya teks, atau tempel URL / upload gambar"
+                />
+              </label>
+              <label className="field" style={{ flex: '0 1 220px', margin: 0 }}>
+                Upload Logo Default
+                <input
+                  type="file"
+                  className="input"
+                  accept="image/*"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    try {
+                      const dataUrl = await resizeLogoFileToDataUrl(f, 320);
+                      setBrandingLogo(dataUrl);
+                    } catch (err) {
+                      notify('error', err.message || 'Gagal memproses logo');
+                    }
+                  }}
+                />
+              </label>
+              <button type="submit" className="btn btn-primary" disabled={busy}>
+                👑 Simpan Branding Default
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const [token, setToken] = useState(null);
   const [currentUser, setCurrentUser] = useState(null);
@@ -5827,7 +6206,7 @@ export default function AdminPage() {
       } catch { /* ignore */ }
     }
     const savedTab = lsGet('sp_admin_active_tab', 'dashboard');
-    if (['dashboard', 'board', 'referees', 'users'].includes(savedTab)) setActiveTabState(savedTab);
+    if (['dashboard', 'board', 'referees', 'sponsors', 'users'].includes(savedTab)) setActiveTabState(savedTab);
     const savedBoard = lsGet('sp_admin_board_prefs', null);
     if (savedBoard && typeof savedBoard === 'object') {
       setBoardPrefsState((prev) => ({
@@ -5956,6 +6335,13 @@ export default function AdminPage() {
           </button>
           <button
             type="button"
+            className={`btn btn-sm ${activeTab === 'sponsors' ? 'btn-primary' : ''}`}
+            onClick={() => setActiveTab('sponsors')}
+          >
+            🤝 Sponsor &amp; Pengaturan
+          </button>
+          <button
+            type="button"
             className={`btn btn-sm ${activeTab === 'users' ? 'btn-primary' : ''}`}
             onClick={() => setActiveTab('users')}
           >
@@ -6017,6 +6403,8 @@ export default function AdminPage() {
         />
       ) : activeTab === 'referees' ? (
         <RefereeRosterPanel token={token} notify={notify} />
+      ) : activeTab === 'sponsors' ? (
+        <SponsorSettingsPanel token={token} currentUser={currentUser} notify={notify} />
       ) : activeTab === 'board' ? (
         <GroupedMatchBoard
           matches={matches}
