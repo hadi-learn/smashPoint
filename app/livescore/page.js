@@ -15,6 +15,7 @@ import { api, emitAck, getSocket, lsGet, lsSet, useNow } from '@/lib/client';
 import CourtMap from '@/components/CourtMap';
 import { Shuttle } from '@/components/Icons';
 import RallyHistoryStrip from '@/components/RallyHistoryStrip';
+import { isFieldVisible, formatDisplayField } from '@/lib/display-config';
 
 const MAX_DISPLAY_COURTS = 8;
 const LS_COUNT_KEY = 'sp_livescore_count';
@@ -98,6 +99,7 @@ function LiveScoreCourtCard({
   courtCount,
   snapshot,
   sponsorsConfig,
+  displayConfig,
   now,
   onChangeCourt,
 }) {
@@ -140,10 +142,18 @@ function LiveScoreCourtCard({
 
           {match ? (
             <div className="ls-match-meta">
-              <span className="ls-match-no">{match.match_number}</span>
+              {isFieldVisible(displayConfig, 'livescore', 'match_number') && (
+                <span className="ls-match-no">{formatDisplayField(match.match_number, displayConfig, 'livescore', 'match_number')}</span>
+              )}
               <span className="ls-match-cat">
-                {match.category_name} · {match.discipline}
-                {!compact && DISCIPLINE_LABEL[match.discipline] ? ` (${DISCIPLINE_LABEL[match.discipline]})` : ''}
+                {isFieldVisible(displayConfig, 'livescore', 'category_name') && formatDisplayField(match.category_name, displayConfig, 'livescore', 'category_name')}
+                {isFieldVisible(displayConfig, 'livescore', 'category_name') && isFieldVisible(displayConfig, 'livescore', 'discipline') ? ' · ' : ''}
+                {isFieldVisible(displayConfig, 'livescore', 'discipline') && (
+                  <>
+                    {formatDisplayField(match.discipline, displayConfig, 'livescore', 'discipline')}
+                    {!compact && DISCIPLINE_LABEL[match.discipline] ? ` (${DISCIPLINE_LABEL[match.discipline]})` : ''}
+                  </>
+                )}
               </span>
             </div>
           ) : (
@@ -153,7 +163,9 @@ function LiveScoreCourtCard({
 
         <div className="ls-card-header-right">
           {alert && <span className={`ls-alert-pill ${alert.tone}`}>{alert.type}</span>}
-          {duration && <span className="ls-dur-pill mono">⏱ {duration}</span>}
+          {duration && isFieldVisible(displayConfig, 'livescore', 'duration') && (
+            <span className="ls-dur-pill mono">⏱ {formatDisplayField(duration, displayConfig, 'livescore', 'duration')}</span>
+          )}
           {isLive && (
             <span className="ls-status-pill live">
               <span className="ls-pulse-dot" /> LIVE
@@ -474,6 +486,7 @@ function LiveScoreContent() {
   const [snapshots, setSnapshots] = useState({});
   const [connected, setConnected] = useState(false);
   const [sponsorsConfig, setSponsorsConfig] = useState(null);
+  const [displayConfig, setDisplayConfig] = useState(null);
   const [ready, setReady] = useState(false);
 
   // Number of court cards displayed simultaneously on screen (1 .. maxDisplayCourts)
@@ -520,6 +533,7 @@ function LiveScoreContent() {
       if (c?.court_count) setCourtCount(c.court_count);
       if (c?.active_profile) setActiveProfile(c.active_profile);
       if (c?.sponsors_config) setSponsorsConfig(c.sponsors_config);
+      if (c?.display_config) setDisplayConfig(c.display_config);
     });
     api('/api/courts').then((r) => {
       if (Array.isArray(r?.courts)) {
@@ -549,12 +563,14 @@ function LiveScoreContent() {
     };
     const onDisconnect = () => setConnected(false);
     const onSponsors = (cfg) => setSponsorsConfig(cfg);
+    const onDisplayCfg = (cfg) => setDisplayConfig(cfg);
 
     s.on('connect', subscribeAll);
     s.on('disconnect', onDisconnect);
     s.on('court:state', onCourtState);
     s.on('profile:switched', onProfileSwitched);
     s.on('sponsors:updated', onSponsors);
+    s.on('display-config:updated', onDisplayCfg);
     if (s.connected) subscribeAll();
 
     return () => {
@@ -563,6 +579,7 @@ function LiveScoreContent() {
       s.off('court:state', onCourtState);
       s.off('profile:switched', onProfileSwitched);
       s.off('sponsors:updated', onSponsors);
+      s.off('display-config:updated', onDisplayCfg);
     };
   }, []);
 
@@ -769,6 +786,7 @@ function LiveScoreContent() {
               courtCount={courtCount}
               snapshot={snapshots[courtNum]}
               sponsorsConfig={sponsorsConfig}
+              displayConfig={displayConfig}
               now={now}
               onChangeCourt={changeSlotCourt}
             />
