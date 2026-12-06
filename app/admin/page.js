@@ -28,6 +28,13 @@ import {
 } from '@/lib/engine';
 import { StatusBadge } from '@/components/referee/Entry';
 import RallyHistoryStrip from '@/components/RallyHistoryStrip';
+import {
+  DISPLAY_TARGETS,
+  DISPLAY_FIELD_DEFS,
+  defaultDisplayConfig,
+  isFieldVisible,
+  formatDisplayField,
+} from '@/lib/display-config';
 
 const ACTIVE = ['locked', 'in_progress'];
 const tm = (s) => (s ? new Date(s).toLocaleTimeString('id-ID', { hour12: false }) : '-');
@@ -5787,6 +5794,199 @@ async function resizeLogoFileToDataUrl(file, maxDim = 420) {
   });
 }
 
+function DisplayConfigPanel({ token, notify }) {
+  const [config, setConfig] = useState(() => defaultDisplayConfig());
+  const [target, setTarget] = useState('display_court');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    api('/api/admin/display-config', { pin: token }).then((r) => {
+      if (r.ok && r.display_config) setConfig(r.display_config);
+    });
+  }, [token]);
+
+  const currentFields = config[target] || {};
+
+  const toggleField = (key) => {
+    setConfig((prev) => ({
+      ...prev,
+      [target]: {
+        ...prev[target],
+        [key]: { ...prev[target]?.[key], visible: !prev[target]?.[key]?.visible },
+      },
+    }));
+  };
+
+  const changeTemplate = (key, template) => {
+    setConfig((prev) => ({
+      ...prev,
+      [target]: {
+        ...prev[target],
+        [key]: { ...prev[target]?.[key], template },
+      },
+    }));
+  };
+
+  const save = async () => {
+    setBusy(true);
+    const r = await api('/api/admin/display-config', {
+      method: 'PATCH',
+      pin: token,
+      body: { display_config: config },
+    });
+    setBusy(false);
+    if (!r.ok) return notify('error', r.error || 'Gagal menyimpan pengaturan tampilan');
+    setConfig(r.display_config);
+    notify('ok', 'Pengaturan informasi tampilan disimpan & langsung diterapkan ke semua layar');
+  };
+
+  const reset = async () => {
+    if (!window.confirm('Kembalikan semua pengaturan tampilan ke default?')) return;
+    setBusy(true);
+    const r = await api('/api/admin/display-config/reset', { method: 'POST', pin: token });
+    setBusy(false);
+    if (!r.ok) return notify('error', r.error || 'Gagal mereset pengaturan');
+    setConfig(r.display_config);
+    notify('ok', 'Pengaturan tampilan dikembalikan ke default');
+  };
+
+  const show = (k) => isFieldVisible(config, target, k);
+  const fmt = (k, val) => formatDisplayField(val, config, target, k);
+
+  return (
+    <div className="card col" style={{ gap: '1rem' }}>
+      <div className="row" style={{ flexWrap: 'wrap', gap: '.75rem' }}>
+        <div>
+          <h3 style={{ margin: 0 }}>🎨 Kustomisasi Informasi &amp; Template Tampilan</h3>
+          <p className="small muted" style={{ margin: '.25rem 0 0' }}>
+            Pilih informasi yang tampil pada tiap jenis layar dan ubah format teksnya (gunakan <span className="mono">{'{value}'}</span> untuk nilai asli dari data pertandingan).
+          </p>
+        </div>
+        <div className="spacer" />
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={reset}>
+          ↺ Reset Default
+        </button>
+        <button type="button" className="btn btn-sm btn-primary" disabled={busy} onClick={save}>
+          💾 Simpan &amp; Terapkan
+        </button>
+      </div>
+
+      <div className="tabs" style={{ flexWrap: 'wrap' }}>
+        {DISPLAY_TARGETS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            className={`btn btn-sm ${target === t.id ? 'active' : ''}`}
+            onClick={() => setTarget(t.id)}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="row" style={{ gap: '1rem', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+        {/* Left: Checkboxes & Template Inputs */}
+        <div className="col" style={{ flex: '1 1 420px', gap: '.5rem' }}>
+          {DISPLAY_FIELD_DEFS.map((f) => {
+            const cfg = currentFields[f.key] || { visible: true, template: f.defaultTemplate };
+            const previewVal = formatDisplayField(f.sample, config, target, f.key);
+            return (
+              <div
+                key={f.key}
+                className="row"
+                style={{
+                  background: '#0a1328',
+                  padding: '.5rem .75rem',
+                  borderRadius: 8,
+                  border: `1px solid ${cfg.visible ? 'rgba(56,189,248,0.35)' : 'var(--line)'}`,
+                  gap: '.6rem',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <label className="row small" style={{ gap: '.45rem', minWidth: 185, cursor: 'pointer', fontWeight: 700 }}>
+                  <input type="checkbox" checked={cfg.visible !== false} onChange={() => toggleField(f.key)} />
+                  {f.label}
+                </label>
+                <input
+                  className="input mono"
+                  style={{ flex: '1 1 150px', padding: '.28rem .5rem', fontSize: 12 }}
+                  value={cfg.template}
+                  onChange={(e) => changeTemplate(f.key, e.target.value)}
+                  placeholder={f.defaultTemplate}
+                  disabled={cfg.visible === false}
+                />
+                <span className="badge" style={{ minWidth: 110, justifyContent: 'center', opacity: cfg.visible ? 1 : 0.4 }}>
+                  {cfg.visible ? previewVal : 'Disembunyikan'}
+                </span>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Right: Live Visual Preview */}
+        <div
+          className="col"
+          style={{
+            flex: '1 1 340px',
+            background: '#060c1c',
+            border: '1px solid rgba(250,204,21,0.35)',
+            borderRadius: 12,
+            padding: '1rem',
+            gap: '.75rem',
+          }}
+        >
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="small" style={{ fontWeight: 800, color: 'var(--gold)' }}>
+              👁️ PREVIEW: {DISPLAY_TARGETS.find((x) => x.id === target)?.label}
+            </span>
+          </div>
+          <div
+            style={{
+              background: '#0f172a',
+              borderRadius: 10,
+              padding: '.85rem',
+              border: '1px solid rgba(148,163,184,0.2)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '.55rem',
+            }}
+          >
+            <div className="row small" style={{ gap: '.45rem', flexWrap: 'wrap', color: '#94a3b8' }}>
+              {show('tournament_name') && <b style={{ color: '#e2e8f0' }}>{fmt('tournament_name', 'Sirnas PBSI 2026')}</b>}
+              {show('match_number') && <span className="badge gold">{fmt('match_number', 'M-101')}</span>}
+              {show('category_name') && <span>{fmt('category_name', 'Ganda Putra - QF')}</span>}
+              {show('discipline') && <span className="badge cyan">{fmt('discipline', 'MD')}</span>}
+              {show('duration') && <span className="badge">⏱ {fmt('duration', '24:15')}</span>}
+              {show('schedule_time') && <span className="badge">{fmt('schedule_time', '14:30 WIB')}</span>}
+            </div>
+            <div className="row" style={{ justifyContent: 'space-between', background: '#091124', padding: '.55rem .75rem', borderRadius: 8 }}>
+              <div className="col" style={{ gap: '.15rem' }}>
+                <div className="row" style={{ gap: '.4rem' }}>
+                  <b>Fajar Alfian / M. Rian Ardianto</b>
+                  {show('details') && <span className="badge gold">{fmt('details', '1')}</span>}
+                  {show('cards') && <span>{fmt('cards', '🟨')}</span>}
+                </div>
+                {show('club') && <span className="small muted">{fmt('club', 'PB SGS / PB Jaya Raya')}</span>}
+              </div>
+              <b style={{ fontSize: 22, color: 'var(--gold)' }}>18</b>
+            </div>
+            <div className="row" style={{ justifyContent: 'space-between', background: '#091124', padding: '.55rem .75rem', borderRadius: 8 }}>
+              <div className="col" style={{ gap: '.15rem' }}>
+                <div className="row" style={{ gap: '.4rem' }}>
+                  <b>Leo Rolly Carnando / Daniel Marthin</b>
+                  {show('details') && <span className="badge gold">{fmt('details', '5')}</span>}
+                </div>
+                {show('club') && <span className="small muted">{fmt('club', 'PB Djarum')}</span>}
+              </div>
+              <b style={{ fontSize: 22 }}>15</b>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SponsorSettingsPanel({ token, currentUser, notify }) {
   const isSuper = currentUser?.role === 'super_admin';
   const [sponsors, setSponsors] = useState([]);
@@ -6404,7 +6604,10 @@ export default function AdminPage() {
       ) : activeTab === 'referees' ? (
         <RefereeRosterPanel token={token} notify={notify} />
       ) : activeTab === 'sponsors' ? (
-        <SponsorSettingsPanel token={token} currentUser={currentUser} notify={notify} />
+        <div className="col" style={{ gap: '1rem' }}>
+          <DisplayConfigPanel token={token} notify={notify} />
+          <SponsorSettingsPanel token={token} currentUser={currentUser} notify={notify} />
+        </div>
       ) : activeTab === 'board' ? (
         <GroupedMatchBoard
           matches={matches}

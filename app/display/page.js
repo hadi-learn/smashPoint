@@ -6,6 +6,7 @@ import { breakCountdownInfo, DISCIPLINE_LABEL, isDoubles, matchDurationText, tea
 import { api, emitAck, getSocket, lsGet, lsSet, useNow } from '@/lib/client';
 import { Shuttle } from '@/components/Icons';
 import RallyHistoryStrip from '@/components/RallyHistoryStrip';
+import { isFieldVisible, formatDisplayField } from '@/lib/display-config';
 
 const ARENA_THEMES = [
   {
@@ -1148,7 +1149,7 @@ function SponsorBanner({ sponsorsConfig, now }) {
   );
 }
 
-function Idle({ court, previous = [], upcoming = [], isObs, bgMode, sponsorsConfig, now }) {
+function Idle({ court, previous = [], upcoming = [], isObs, bgMode, sponsorsConfig, displayConfig, now }) {
   if (isObs) {
     return (
       <div className={`obs-canvas bg-${bgMode}`}>
@@ -1244,27 +1245,35 @@ function Idle({ court, previous = [], upcoming = [], isObs, bgMode, sponsorsConf
                   const isNextUp = idx === 0;
                   const seedA = teamSeedText(u.team_a_details);
                   const seedB = teamSeedText(u.team_b_details);
+                  const showDisc = isFieldVisible(displayConfig, 'display_idle', 'discipline');
+                  const showClub = isFieldVisible(displayConfig, 'display_idle', 'club');
+                  const showDet = isFieldVisible(displayConfig, 'display_idle', 'details');
+                  const showTime = isFieldVisible(displayConfig, 'display_idle', 'schedule_time');
                   return (
                     <div key={u.match_number} className={`tv-next-row ${isNextUp ? 'highlight-next' : ''}`}>
-                      <div className="tv-next-left">
-                        <span className="tv-sched-disc">{u.discipline}</span>
-                      </div>
+                      {showDisc && (
+                        <div className="tv-next-left">
+                          <span className="tv-sched-disc">{formatDisplayField(u.discipline, displayConfig, 'display_idle', 'discipline')}</span>
+                        </div>
+                      )}
                       <div className="tv-next-teams">
                         <span className="tv-next-team-a">
                           {u.team_a}
-                          {seedA ? <span className="tv-inline-seed">{seedA}</span> : null}
-                          {u.team_a_club ? <small> ({u.team_a_club})</small> : ''}
+                          {showDet && seedA ? <span className="tv-inline-seed">{formatDisplayField(seedA.replace(/^\[|\]$/g, ''), displayConfig, 'display_idle', 'details')}</span> : null}
+                          {showClub && u.team_a_club ? <small> ({formatDisplayField(u.team_a_club, displayConfig, 'display_idle', 'club')})</small> : ''}
                         </span>
                         <span className="tv-next-vs">VS</span>
                         <span className="tv-next-team-b">
                           {u.team_b}
-                          {seedB ? <span className="tv-inline-seed">{seedB}</span> : null}
-                          {u.team_b_club ? <small> ({u.team_b_club})</small> : ''}
+                          {showDet && seedB ? <span className="tv-inline-seed">{formatDisplayField(seedB.replace(/^\[|\]$/g, ''), displayConfig, 'display_idle', 'details')}</span> : null}
+                          {showClub && u.team_b_club ? <small> ({formatDisplayField(u.team_b_club, displayConfig, 'display_idle', 'club')})</small> : ''}
                         </span>
                       </div>
-                      <div className="tv-next-time">
-                        {u.scheduled_time || 'Segera'}
-                      </div>
+                      {showTime && (
+                        <div className="tv-next-time">
+                          {formatDisplayField(u.scheduled_time || 'Segera', displayConfig, 'display_idle', 'schedule_time')}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -1422,6 +1431,7 @@ function Display() {
   const [connected, setConnected] = useState(false);
   const [error, setError] = useState(null);
   const [sponsorsConfig, setSponsorsConfig] = useState(null);
+  const [displayConfig, setDisplayConfig] = useState(null);
   const now = useNow(1000);
 
   const selectArenaTheme = (nextTheme) => {
@@ -1454,6 +1464,7 @@ function Display() {
     api('/api/config').then((c) => {
       if (c?.court_count) setCourtCount(c.court_count);
       if (c?.sponsors_config) setSponsorsConfig(c.sponsors_config);
+      if (c?.display_config) setDisplayConfig(c.display_config);
     });
   }, []);
 
@@ -1536,11 +1547,13 @@ function Display() {
     };
     const onDisconnect = () => setConnected(false);
     const onSponsors = (cfg) => setSponsorsConfig(cfg);
+    const onDisplayCfg = (cfg) => setDisplayConfig(cfg);
     s.on('connect', subscribe);
     s.on('disconnect', onDisconnect);
     s.on('court:state', onCourt);
     s.on('match:state', onMatch);
     s.on('sponsors:updated', onSponsors);
+    s.on('display-config:updated', onDisplayCfg);
     if (s.connected) subscribe();
     return () => {
       s.off('connect', subscribe);
@@ -1548,6 +1561,7 @@ function Display() {
       s.off('court:state', onCourt);
       s.off('match:state', onMatch);
       s.off('sponsors:updated', onSponsors);
+      s.off('display-config:updated', onDisplayCfg);
     };
   }, [court, matchId]);
 
@@ -1750,6 +1764,7 @@ function Display() {
             isObs={isObs}
             bgMode={bgMode}
             sponsorsConfig={sponsorsConfig}
+            displayConfig={displayConfig}
             now={now}
           />
         ))}

@@ -15,6 +15,7 @@ import { AdminAuth } from './lib/server/auth.js';
 import { ProfileManager } from './lib/server/profiles.js';
 import { RefereeRoster } from './lib/server/referees.js';
 import { SponsorManager } from './lib/server/sponsors.js';
+import { DisplayConfigManager } from './lib/server/displayConfig.js';
 import { SheetsExporter, RESULT_HEADER, LOG_HEADER, resultRow, formatLogRow } from './lib/server/sheetsExporter.js';
 import { ingest, parseDelimited, toCsv, COLUMNS, OPTIONAL_COLUMNS } from './lib/server/ingest.js';
 
@@ -58,6 +59,7 @@ const store = new Store({
 const adminAuth = new AdminAuth({ dataDir: path.join(ROOT, 'data'), defaultUsername: ADMIN_USERNAME, defaultPassword: ADMIN_PIN });
 const refereeRoster = new RefereeRoster({ dataDir: path.join(ROOT, 'data') });
 const sponsorManager = new SponsorManager({ dataDir: path.join(ROOT, 'data') });
+const displayConfigManager = new DisplayConfigManager({ dataDir: path.join(ROOT, 'data') });
 const sheetsExporter = new SheetsExporter({
   exportDir: profileManager.exportDirFor(),
   dataDir: profileManager.dataDirFor(),
@@ -494,7 +496,10 @@ async function handleApi(req, res, url) {
   const parts = pathname.split('/').filter(Boolean); // ['api', ...]
 
   if (pathname === '/api/health') return send(res, 200, { ok: true, time: new Date().toISOString(), matches: Object.keys(store.matches).length, active_profile: profileManager.activeProfile(store) });
-  if (pathname === '/api/config') return send(res, 200, { court_count: COURT_COUNT, heartbeat_ms: HEARTBEAT_MS, lock_timeout_ms: LOCK_TIMEOUT_MS, active_profile: profileManager.activeProfile(store), referees_count: refereeRoster.list(true).length, sponsors_config: sponsorManager.publicConfig() });
+  if (pathname === '/api/config') return send(res, 200, { court_count: COURT_COUNT, heartbeat_ms: HEARTBEAT_MS, lock_timeout_ms: LOCK_TIMEOUT_MS, active_profile: profileManager.activeProfile(store), referees_count: refereeRoster.list(true).length, sponsors_config: sponsorManager.publicConfig(), display_config: displayConfigManager.get() });
+  if (pathname === '/api/display-config' && method === 'GET') {
+    return send(res, 200, { ok: true, display_config: displayConfigManager.get() });
+  }
   if (pathname === '/api/sponsors' && method === 'GET') {
     return send(res, 200, { ok: true, ...sponsorManager.publicConfig() });
   }
@@ -618,6 +623,21 @@ async function handleApi(req, res, url) {
       sheetsExporter.pushReferees(refereeRoster.list(false)).catch(() => {});
       return send(res, 200, { ok: true, referees: refereeRoster.list(false) });
     }
+  }
+
+  if (pathname === '/api/admin/display-config' && method === 'GET') {
+    return send(res, 200, { ok: true, display_config: displayConfigManager.get() });
+  }
+  if (pathname === '/api/admin/display-config' && method === 'PATCH') {
+    const b = await readBody(req);
+    const updated = displayConfigManager.update(b.display_config || b);
+    io.emit('display-config:updated', updated);
+    return send(res, 200, { ok: true, display_config: updated });
+  }
+  if (pathname === '/api/admin/display-config/reset' && method === 'POST') {
+    const updated = displayConfigManager.reset();
+    io.emit('display-config:updated', updated);
+    return send(res, 200, { ok: true, display_config: updated });
   }
 
   if (pathname === '/api/admin/sponsors' && method === 'GET') {
