@@ -1966,6 +1966,52 @@ label.field { display: flex; flex-direction: column; gap: .3rem; font-size: .85r
   justify-content: flex-end;
   text-align: right;
 }
+.ls-sponsor-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  margin-top: auto;
+  width: 100%;
+  font-size: 0.82rem;
+}
+.ls-sponsor-bar.default {
+  border-color: rgba(56, 189, 248, 0.3);
+  color: #cbd5e1;
+  font-weight: 700;
+  text-align: center;
+}
+.ls-sponsor-tier {
+  background: rgba(250, 204, 21, 0.18);
+  color: var(--gold);
+  padding: 0.12rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+.ls-sponsor-logo {
+  height: 26px;
+  max-width: 72px;
+  object-fit: contain;
+  background: #fff;
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.ls-sponsor-info {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  line-height: 1.2;
+}
+.ls-sponsor-info small {
+  color: #94a3b8;
+  font-size: 0.72rem;
+}
 .tv-next-row.highlight-next .tv-next-teams {
   color: #fef9c3;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);

@@ -59,12 +59,45 @@ function detectPointAlert(match) {
  * animated BWF CourtMap (server, receiver, parabolic shuttlecock trajectory),
  * and phase overlays (Interval countdown, Set Break countdown, Finished result, or Idle queue).
  */
+const DEFAULT_LS_BRANDING =
+  'SmashPoint - Scoring Digital Badminton - Developed by: Mas Hadi - Hubungi: WA 081908198538';
+
+function LiveScoreSponsorBar({ sponsorsConfig, now }) {
+  if (sponsorsConfig?.show_on_livescore === false) return null;
+  const activeSponsors = Array.isArray(sponsorsConfig?.sponsors) ? sponsorsConfig.sponsors : [];
+  const defaultText = sponsorsConfig?.default_branding?.text || DEFAULT_LS_BRANDING;
+  const defaultLogo = sponsorsConfig?.default_branding?.logo_url || '';
+
+  if (activeSponsors.length === 0) {
+    return (
+      <div className="ls-sponsor-bar default">
+        {defaultLogo && <img src={defaultLogo} alt="Logo" style={{ height: 22, objectFit: 'contain' }} />}
+        <span>{defaultText}</span>
+      </div>
+    );
+  }
+  const rotSec = Math.max(4, Number(sponsorsConfig?.display_rotation_sec) || 12);
+  const idx = Math.floor((now || Date.now()) / (rotSec * 1000)) % activeSponsors.length;
+  const sp = activeSponsors[idx];
+  return (
+    <div className="ls-sponsor-bar">
+      <span className="ls-sponsor-tier">{sp.tier || 'Sponsor'}</span>
+      {sp.logo_url && <img src={sp.logo_url} alt={sp.name} className="ls-sponsor-logo" />}
+      <div className="ls-sponsor-info">
+        <b>{sp.name}</b>
+        {sp.tagline && <small>{sp.tagline}</small>}
+      </div>
+    </div>
+  );
+}
+
 function LiveScoreCourtCard({
   slotIndex,
   courtNum,
   totalSlots,
   courtCount,
   snapshot,
+  sponsorsConfig,
   now,
   onChangeCourt,
 }) {
@@ -145,62 +178,91 @@ function LiveScoreCourtCard({
     );
   };
 
-  // If no active match on this court -> show idle court card with upcoming/previous summary
-  if (!match) {
-    const nextUp = upcoming[0] || null;
+  const isFinishedState = match && (match.session_management?.status === 'finished' || match.live_state?.phase === 'finished');
+  const isSetupState = match && match.live_state?.phase === 'setup' && !isFinishedState;
+
+  // Simplified card when idle, just finished, or referee is in setup phase
+  if (!match || isFinishedState || isSetupState) {
     const lastPrev = previous[previous.length - 1] || null;
+    const nextUp = isSetupState ? null : (upcoming[0] || null);
+
+    let prevSummary = null;
+    if (isFinishedState) {
+      const st = match.live_state;
+      const winSide = st.winner || (st.score.a >= st.score.b ? 'a' : 'b');
+      const scoreText = st.set_history?.length > 0
+        ? st.set_history.map((s) => `${s.a}-${s.b}`).join(' · ')
+        : `${st.score.a}-${st.score.b}`;
+      prevSummary = {
+        label: '✅ BARU SAJA SELESAI',
+        winnerName: teamLabel(match, winSide),
+        loserName: teamLabel(match, winSide === 'a' ? 'b' : 'a'),
+        scoreText,
+      };
+    } else if (lastPrev) {
+      const winTeam = lastPrev.winner === 'a' ? lastPrev.team_a : lastPrev.team_b;
+      const loseTeam = lastPrev.winner === 'a' ? lastPrev.team_b : lastPrev.team_a;
+      prevSummary = {
+        label: '⏮ HASIL TERAKHIR',
+        winnerName: winTeam,
+        loserName: loseTeam,
+        scoreText: lastPrev.score_text || '',
+      };
+    }
+
     return (
       <div className={`ls-card idle ${compact ? 'compact' : medium ? 'medium' : 'large'}`}>
         {renderCardHeader()}
         <div className="ls-idle-body">
-          <div className="ls-idle-court-watermark">COURT {courtNum}</div>
-          {nextUp ? (
-            <div className="ls-idle-box next">
-              <div className="ls-idle-kicker">🔥 PERTANDINGAN BERIKUTNYA ({nextUp.match_number})</div>
+          {prevSummary && (
+            <div className="ls-idle-box prev" style={{ borderColor: 'rgba(250,204,21,0.35)' }}>
+              <div className="ls-idle-kicker" style={{ color: 'var(--gold)' }}>{prevSummary.label}</div>
               <div className="ls-idle-versus">
-                <span className="team-a">
-                  {nextUp.team_a}
-                  {teamSeedText(nextUp.team_a_details) && (
-                    <span className="seed-pill">{teamSeedText(nextUp.team_a_details)}</span>
-                  )}
-                </span>
+                <span>🏆 <b>{prevSummary.winnerName}</b></span>
+                <span className="vs">vs</span>
+                <span className="muted">{prevSummary.loserName}</span>
+              </div>
+              {prevSummary.scoreText && (
+                <div className="ls-idle-sub mono" style={{ fontWeight: 900, color: '#fef08a' }}>
+                  Skor: {prevSummary.scoreText}
+                </div>
+              )}
+            </div>
+          )}
+
+          {isSetupState ? (
+            <div className="ls-idle-box next" style={{ borderColor: 'rgba(56,189,248,0.55)' }}>
+              <div className="ls-idle-kicker" style={{ color: '#38bdf8' }}>
+                👨‍⚖️ DIPILIH WASIT · SEDANG SETUP ({match.discipline})
+              </div>
+              <div className="ls-idle-versus">
+                <span className="team-a">{teamLabel(match, 'a')}</span>
                 <span className="vs">VS</span>
-                <span className="team-b">
-                  {nextUp.team_b}
-                  {teamSeedText(nextUp.team_b_details) && (
-                    <span className="seed-pill">{teamSeedText(nextUp.team_b_details)}</span>
-                  )}
-                </span>
+                <span className="team-b">{teamLabel(match, 'b')}</span>
               </div>
               <div className="ls-idle-sub">
-                {nextUp.category_name} · {nextUp.discipline}
+                {[match.teams?.team_a?.club, match.teams?.team_b?.club].filter(Boolean).join(' vs ')}
+                {match.scheduled_time ? ` · 🕒 ${match.scheduled_time}` : ''}
+              </div>
+            </div>
+          ) : nextUp ? (
+            <div className="ls-idle-box next">
+              <div className="ls-idle-kicker">⏭ PERTANDINGAN SELANJUTNYA ({nextUp.discipline})</div>
+              <div className="ls-idle-versus">
+                <span className="team-a">{nextUp.team_a}</span>
+                <span className="vs">VS</span>
+                <span className="team-b">{nextUp.team_b}</span>
+              </div>
+              <div className="ls-idle-sub">
+                {[nextUp.team_a_club, nextUp.team_b_club].filter(Boolean).join(' vs ')}
                 {nextUp.scheduled_time ? ` · 🕒 ${nextUp.scheduled_time}` : ''}
-                {upcoming.length > 1 ? ` · (+${upcoming.length - 1} antrean lagi)` : ''}
               </div>
             </div>
           ) : (
             <div className="ls-idle-empty">Belum ada jadwal pertandingan aktif di Lapangan {courtNum}</div>
           )}
 
-          {lastPrev && !compact && (
-            <div className="ls-idle-box prev">
-              <span className="ls-prev-label">⏮ Terakhir Selesai ({lastPrev.match_number}):</span>
-              <span className="ls-prev-detail">
-                <b style={{ color: lastPrev.winner === 'a' ? 'var(--gold)' : '#cbd5e1' }}>
-                  {lastPrev.winner === 'a' ? '🏆 ' : ''}
-                  {lastPrev.team_a}
-                </b>{' '}
-                vs{' '}
-                <b style={{ color: lastPrev.winner === 'b' ? 'var(--gold)' : '#cbd5e1' }}>
-                  {lastPrev.winner === 'b' ? '🏆 ' : ''}
-                  {lastPrev.team_b}
-                </b>{' '}
-                <span className="mono" style={{ color: 'var(--cyan)' }}>
-                  ({lastPrev.score_text})
-                </span>
-              </span>
-            </div>
-          )}
+          <LiveScoreSponsorBar sponsorsConfig={sponsorsConfig} now={now} />
         </div>
       </div>
     );
@@ -411,6 +473,7 @@ function LiveScoreContent() {
   const [activeProfile, setActiveProfile] = useState(null);
   const [snapshots, setSnapshots] = useState({});
   const [connected, setConnected] = useState(false);
+  const [sponsorsConfig, setSponsorsConfig] = useState(null);
   const [ready, setReady] = useState(false);
 
   // Number of court cards displayed simultaneously on screen (1 .. maxDisplayCourts)
@@ -456,6 +519,7 @@ function LiveScoreContent() {
     api('/api/config').then((c) => {
       if (c?.court_count) setCourtCount(c.court_count);
       if (c?.active_profile) setActiveProfile(c.active_profile);
+      if (c?.sponsors_config) setSponsorsConfig(c.sponsors_config);
     });
     api('/api/courts').then((r) => {
       if (Array.isArray(r?.courts)) {
@@ -484,11 +548,13 @@ function LiveScoreContent() {
       subscribeAll();
     };
     const onDisconnect = () => setConnected(false);
+    const onSponsors = (cfg) => setSponsorsConfig(cfg);
 
     s.on('connect', subscribeAll);
     s.on('disconnect', onDisconnect);
     s.on('court:state', onCourtState);
     s.on('profile:switched', onProfileSwitched);
+    s.on('sponsors:updated', onSponsors);
     if (s.connected) subscribeAll();
 
     return () => {
@@ -496,6 +562,7 @@ function LiveScoreContent() {
       s.off('disconnect', onDisconnect);
       s.off('court:state', onCourtState);
       s.off('profile:switched', onProfileSwitched);
+      s.off('sponsors:updated', onSponsors);
     };
   }, []);
 
@@ -701,6 +768,7 @@ function LiveScoreContent() {
               totalSlots={effectiveCount}
               courtCount={courtCount}
               snapshot={snapshots[courtNum]}
+              sponsorsConfig={sponsorsConfig}
               now={now}
               onChangeCourt={changeSlotCourt}
             />

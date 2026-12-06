@@ -6007,6 +6007,7 @@ function SponsorSettingsPanel({ token, currentUser, notify }) {
   const isSuper = currentUser?.role === 'super_admin';
   const [sponsors, setSponsors] = useState([]);
   const [showOnIdle, setShowOnIdle] = useState(true);
+  const [showOnLivescore, setShowOnLivescore] = useState(true);
   const [rotationSec, setRotationSec] = useState(12);
   const [brandingText, setBrandingText] = useState('');
   const [brandingLogo, setBrandingLogo] = useState('');
@@ -6027,6 +6028,7 @@ function SponsorSettingsPanel({ token, currentUser, notify }) {
     if (r.ok) {
       setSponsors(r.sponsors || []);
       setShowOnIdle(r.show_on_idle !== false);
+      setShowOnLivescore(r.show_on_livescore !== false);
       setRotationSec(r.display_rotation_sec ?? 12);
       setBrandingText(r.default_branding?.text || '');
       setBrandingLogo(r.default_branding?.logo_url || '');
@@ -6094,7 +6096,7 @@ function SponsorSettingsPanel({ token, currentUser, notify }) {
     const r = await api('/api/admin/sponsors/settings', {
       method: 'PATCH',
       pin: token,
-      body: { show_on_idle: showOnIdle, display_rotation_sec: Number(rotationSec) || 0 },
+      body: { show_on_idle: showOnIdle, show_on_livescore: showOnLivescore, display_rotation_sec: Number(rotationSec) || 0 },
     });
     setBusy(false);
     if (!r.ok) return notify('error', r.error || 'Gagal menyimpan pengaturan tampilan');
@@ -6132,7 +6134,11 @@ function SponsorSettingsPanel({ token, currentUser, notify }) {
         <div className="row" style={{ background: '#0a1328', padding: '.75rem 1rem', borderRadius: 10, border: '1px solid var(--line)', gap: '1rem', flexWrap: 'wrap' }}>
           <label className="row small" style={{ gap: '.5rem', cursor: 'pointer', fontWeight: 700 }}>
             <input type="checkbox" checked={showOnIdle} onChange={(e) => setShowOnIdle(e.target.checked)} />
-            Tampilkan sponsor di layar lapangan saat menunggu pertandingan
+            Tampilkan sponsor di layar lapangan (/display) saat menunggu
+          </label>
+          <label className="row small" style={{ gap: '.5rem', cursor: 'pointer', fontWeight: 700 }}>
+            <input type="checkbox" checked={showOnLivescore} onChange={(e) => setShowOnLivescore(e.target.checked)} />
+            Tampilkan sponsor di LiveScore Multi-Court (/livescore) saat menunggu / selesai
           </label>
           <label className="row small" style={{ gap: '.5rem', fontWeight: 700 }}>
             Rotasi Spotlight (detik):
