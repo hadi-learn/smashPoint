@@ -95,7 +95,7 @@ function detectPointAlert(match) {
  * International Broadcast Scorebug (BWF / HSBC World Tour style).
  * Used both in the top-left of the OBS Overlay and as a live status widget.
  */
-function BroadcastScorebug({ match, now, compact = false, showHistory = null }) {
+function BroadcastScorebug({ match, now, compact = false, showHistory = null, displayConfig }) {
   const st = match.live_state;
   const ss = st.service_status;
   const dbl = isDoubles(match);
@@ -116,10 +116,18 @@ function BroadcastScorebug({ match, now, compact = false, showHistory = null }) 
     <div className={`bwf-bug ${compact ? 'compact' : ''}`}>
       {/* Top Broadcast Meta Ribbon */}
       <div className="bwf-bug-meta">
-        <span className="bwf-tourney">{match.tournament_name}</span>
-        <span className="bwf-sep">•</span>
-        <span className="bwf-cat">{match.category_name}</span>
-        <span className="bwf-disc">{match.discipline}</span>
+        {isFieldVisible(displayConfig, 'display_obs', 'tournament_name') && (
+          <span className="bwf-tourney">{formatDisplayField(match.tournament_name, displayConfig, 'display_obs', 'tournament_name')}</span>
+        )}
+        {isFieldVisible(displayConfig, 'display_obs', 'tournament_name') && isFieldVisible(displayConfig, 'display_obs', 'category_name') && (
+          <span className="bwf-sep">•</span>
+        )}
+        {isFieldVisible(displayConfig, 'display_obs', 'category_name') && (
+          <span className="bwf-cat">{formatDisplayField(match.category_name, displayConfig, 'display_obs', 'category_name')}</span>
+        )}
+        {isFieldVisible(displayConfig, 'display_obs', 'discipline') && (
+          <span className="bwf-disc">{formatDisplayField(match.discipline, displayConfig, 'display_obs', 'discipline')}</span>
+        )}
         <span className="bwf-court-tag">COURT {match.court_number}</span>
         {st.phase === 'live' && <span className="bwf-live-pill"><span className="bwf-live-dot" />LIVE</span>}
         {isHistoryVisible && ralliesCount > 0 && (
@@ -341,7 +349,7 @@ function renderPreviousScore(p) {
  * Full-Screen Arena LED Scoreboard (for Courtside Smart TV / Big Monitor).
  * Supports 5 selectable broadcast & tournament layouts/themes + optional Rally History dock.
  */
-function ArenaBoard({ match, now, previous = [], upcoming = [], theme = 'classic', showHistory = false }) {
+function ArenaBoard({ match, now, previous = [], upcoming = [], theme = 'classic', showHistory = false, displayConfig }) {
   const st = match.live_state;
   const ss = st.service_status;
   const L = st.sides.left;
@@ -576,27 +584,37 @@ function ArenaBoard({ match, now, previous = [], upcoming = [], theme = 'classic
         <div className="arena-header-left">
           <span className="arena-court-badge">COURT {match.court_number}</span>
           <div className="arena-title-stack">
-            <div className="arena-tourney">{match.tournament_name}</div>
+            {isFieldVisible(displayConfig, 'display_court', 'tournament_name') && (
+              <div className="arena-tourney">{formatDisplayField(match.tournament_name, displayConfig, 'display_court', 'tournament_name')}</div>
+            )}
             <div className="arena-sub">
-              <span>{match.category_name}</span>
-              <span>•</span>
-              <span>{DISCIPLINE_LABEL[match.discipline] || match.discipline}</span>
+              {isFieldVisible(displayConfig, 'display_court', 'category_name') && (
+                <span>{formatDisplayField(match.category_name, displayConfig, 'display_court', 'category_name')}</span>
+              )}
+              {isFieldVisible(displayConfig, 'display_court', 'category_name') && isFieldVisible(displayConfig, 'display_court', 'discipline') && (
+                <span>•</span>
+              )}
+              {isFieldVisible(displayConfig, 'display_court', 'discipline') && (
+                <span>{formatDisplayField(DISCIPLINE_LABEL[match.discipline] || match.discipline, displayConfig, 'display_court', 'discipline')}</span>
+              )}
             </div>
           </div>
         </div>
 
         <div className="arena-header-right">
           {alert && <span className={`arena-alert-pill ${alert.tone}`}>{alert.type}</span>}
-          {duration && (
+          {duration && isFieldVisible(displayConfig, 'display_court', 'duration') && (
             <div className="arena-duration-badge" title="Durasi Pertandingan">
               <div className="arena-duration-meta">
                 <span className="arena-duration-icon">⏱</span>
                 <span className="arena-duration-label">DURASI</span>
               </div>
-              <span className="arena-duration-time mono">{duration}</span>
+              <span className="arena-duration-time mono">{formatDisplayField(duration, displayConfig, 'display_court', 'duration')}</span>
             </div>
           )}
-          <span className="arena-match-badge">{match.match_number}</span>
+          {isFieldVisible(displayConfig, 'display_court', 'match_number') && (
+            <span className="arena-match-badge">{formatDisplayField(match.match_number, displayConfig, 'display_court', 'match_number')}</span>
+          )}
         </div>
       </header>
 
@@ -1039,7 +1057,7 @@ function ArenaTeamCard({ match, t, screen }) {
  * Places the BWF broadcast scorebug strictly at the top-left corner (`top: 28px; left: 36px`)
  * on a transparent (or chroma key green/blue) canvas so OBS Browser Source or Window Capture works out of the box.
  */
-function ObsOverlayView({ match, now, bgMode, showHistory = null }) {
+function ObsOverlayView({ match, now, bgMode, showHistory = null, displayConfig }) {
   const st = match.live_state;
   const finished = match.session_management.status === 'finished' || st.phase === 'finished';
   const duration = matchDurationText(match, now);
@@ -1048,7 +1066,7 @@ function ObsOverlayView({ match, now, bgMode, showHistory = null }) {
     <div className={`obs-canvas bg-${bgMode}`}>
       {/* Top-Left Corner Broadcast Scorebug */}
       <div className="obs-top-left">
-        <BroadcastScorebug match={match} now={now} showHistory={showHistory} />
+        <BroadcastScorebug match={match} now={now} showHistory={showHistory} displayConfig={displayConfig} />
       </div>
 
       {/* Optional Lower-Third Banner when Match Finished or Interval */}
@@ -1250,28 +1268,32 @@ function Idle({ court, previous = [], upcoming = [], isObs, bgMode, sponsorsConf
                   const showDet = isFieldVisible(displayConfig, 'display_idle', 'details');
                   const showTime = isFieldVisible(displayConfig, 'display_idle', 'schedule_time');
                   return (
-                    <div key={u.match_number} className={`tv-next-row ${isNextUp ? 'highlight-next' : ''}`}>
-                      {showDisc && (
-                        <div className="tv-next-left">
+                    <div key={u.match_number} className={`tv-next-row tv-next-card ${isNextUp ? 'highlight-next' : ''}`}>
+                      <div className="tv-next-row-top">
+                        {showDisc && (
                           <span className="tv-sched-disc">{formatDisplayField(u.discipline, displayConfig, 'display_idle', 'discipline')}</span>
+                        )}
+                        <div className="tv-next-teams-names">
+                          <span className="tv-next-team-a">{u.team_a}</span>
+                          <span className="tv-next-vs">VS</span>
+                          <span className="tv-next-team-b">{u.team_b}</span>
                         </div>
-                      )}
-                      <div className="tv-next-teams">
-                        <span className="tv-next-team-a">
-                          {u.team_a}
-                          {showDet && seedA ? <span className="tv-inline-seed">{formatDisplayField(seedA.replace(/^\[|\]$/g, ''), displayConfig, 'display_idle', 'details')}</span> : null}
-                          {showClub && u.team_a_club ? <small> ({formatDisplayField(u.team_a_club, displayConfig, 'display_idle', 'club')})</small> : ''}
-                        </span>
-                        <span className="tv-next-vs">VS</span>
-                        <span className="tv-next-team-b">
-                          {u.team_b}
-                          {showDet && seedB ? <span className="tv-inline-seed">{formatDisplayField(seedB.replace(/^\[|\]$/g, ''), displayConfig, 'display_idle', 'details')}</span> : null}
-                          {showClub && u.team_b_club ? <small> ({formatDisplayField(u.team_b_club, displayConfig, 'display_idle', 'club')})</small> : ''}
-                        </span>
+                        {showTime && (
+                          <div className="tv-next-time">
+                            {formatDisplayField(u.scheduled_time || 'Segera', displayConfig, 'display_idle', 'schedule_time')}
+                          </div>
+                        )}
                       </div>
-                      {showTime && (
-                        <div className="tv-next-time">
-                          {formatDisplayField(u.scheduled_time || 'Segera', displayConfig, 'display_idle', 'schedule_time')}
+                      {(showClub || showDet) && (u.team_a_club || u.team_b_club || seedA || seedB) && (
+                        <div className="tv-next-row-sub">
+                          <span className="tv-next-sub-side">
+                            {showDet && seedA ? <span className="tv-inline-seed">{formatDisplayField(seedA.replace(/^\[|\]$/g, ''), displayConfig, 'display_idle', 'details')}</span> : null}
+                            {showClub && u.team_a_club ? <span>{formatDisplayField(u.team_a_club, displayConfig, 'display_idle', 'club')}</span> : null}
+                          </span>
+                          <span className="tv-next-sub-side right">
+                            {showDet && seedB ? <span className="tv-inline-seed">{formatDisplayField(seedB.replace(/^\[|\]$/g, ''), displayConfig, 'display_idle', 'details')}</span> : null}
+                            {showClub && u.team_b_club ? <span>{formatDisplayField(u.team_b_club, displayConfig, 'display_idle', 'club')}</span> : null}
+                          </span>
                         </div>
                       )}
                     </div>
@@ -1745,6 +1767,7 @@ function Display() {
               now={now}
               bgMode={bgMode}
               showHistory={showHistoryLocal || Boolean(match?.live_state?.show_rally_history)}
+              displayConfig={displayConfig}
             />
           ) : (
             <ArenaBoard
@@ -1754,6 +1777,7 @@ function Display() {
               upcoming={upcoming}
               theme={arenaTheme}
               showHistory={showHistoryLocal || Boolean(match?.live_state?.show_rally_history)}
+              displayConfig={displayConfig}
             />
           )
         ) : (
