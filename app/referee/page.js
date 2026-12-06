@@ -99,7 +99,13 @@ export default function RefereePage() {
     if (!id) return;
     const r = await emitAck('match:watch', { match_number: id });
     if (r.ok) applyMatch(r.match);
-    else if (!r.offline) setNotice({ type: 'error', text: r.error });
+    else if (r.reason === 'not_found') {
+      setMatchNo(null);
+      setMatch(null);
+      setMode('spectator');
+      lsSet('sp_ref_session', null);
+      setNotice({ type: 'info', text: 'Match sebelumnya tidak ada di profil turnamen aktif. Silakan pilih pertandingan.' });
+    } else if (!r.offline) setNotice({ type: 'error', text: r.error });
   }, [applyMatch]);
 
   const lock = useCallback(
@@ -112,6 +118,14 @@ export default function RefereePage() {
       }
       const r = await emitAck('match:lock', { match_number: id, device_id: dev, label: String(lbl || '').trim() });
       if (!r.ok) {
+        if (r.reason === 'not_found') {
+          setMatchNo(null);
+          setMatch(null);
+          setMode('spectator');
+          lsSet('sp_ref_session', null);
+          setNotice({ type: 'info', text: 'Match sebelumnya tidak ada di profil turnamen aktif. Silakan pilih pertandingan.' });
+          return;
+        }
         if (!(silent && r.offline)) setNotice({ type: 'error', text: r.error });
         return;
       }

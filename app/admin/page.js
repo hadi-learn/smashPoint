@@ -5794,7 +5794,7 @@ async function resizeLogoFileToDataUrl(file, maxDim = 420) {
   });
 }
 
-function DisplayConfigPanel({ token, notify }) {
+function DisplayConfigPanel({ token, activeProfile, matches, notify }) {
   const [config, setConfig] = useState(() => defaultDisplayConfig());
   const [target, setTarget] = useState('display_court');
   const [busy, setBusy] = useState(false);
@@ -5852,6 +5852,22 @@ function DisplayConfigPanel({ token, notify }) {
 
   const show = (k) => isFieldVisible(config, target, k);
   const fmt = (k, val) => formatDisplayField(val, config, target, k);
+  const sampleMatch = Array.isArray(matches) && matches.length > 0 ? matches[0] : null;
+  const previewTourney = sampleMatch?.tournament_name || activeProfile?.name || 'Turnamen Aktif';
+  const previewMatchNo = sampleMatch?.match_number || 'M-101';
+  const previewCategory = sampleMatch?.category_name || 'Ganda Putra - QF';
+  const previewDisc = sampleMatch?.discipline || 'MD';
+  const previewTime = sampleMatch?.scheduled_time || '14:30 WIB';
+  const previewTeamA = sampleMatch?.teams?.team_a
+    ? [sampleMatch.teams.team_a.p1, sampleMatch.teams.team_a.p2].filter(Boolean).join(' / ')
+    : 'Fajar Alfian / M. Rian Ardianto';
+  const previewClubA = sampleMatch?.teams?.team_a?.club || 'PB SGS / PB Jaya Raya';
+  const previewDetA = sampleMatch?.teams?.team_a?.details ? String(sampleMatch.teams.team_a.details) : '1';
+  const previewTeamB = sampleMatch?.teams?.team_b
+    ? [sampleMatch.teams.team_b.p1, sampleMatch.teams.team_b.p2].filter(Boolean).join(' / ')
+    : 'Leo Rolly Carnando / Daniel Marthin';
+  const previewClubB = sampleMatch?.teams?.team_b?.club || 'PB Djarum';
+  const previewDetB = sampleMatch?.teams?.team_b?.details ? String(sampleMatch.teams.team_b.details) : '5';
 
   return (
     <div className="card col" style={{ gap: '1rem' }}>
@@ -5952,31 +5968,31 @@ function DisplayConfigPanel({ token, notify }) {
             }}
           >
             <div className="row small" style={{ gap: '.45rem', flexWrap: 'wrap', color: '#94a3b8' }}>
-              {show('tournament_name') && <b style={{ color: '#e2e8f0' }}>{fmt('tournament_name', 'Sirnas PBSI 2026')}</b>}
-              {show('match_number') && <span className="badge gold">{fmt('match_number', 'M-101')}</span>}
-              {show('category_name') && <span>{fmt('category_name', 'Ganda Putra - QF')}</span>}
-              {show('discipline') && <span className="badge cyan">{fmt('discipline', 'MD')}</span>}
+              {show('tournament_name') && <b style={{ color: '#e2e8f0' }}>{fmt('tournament_name', previewTourney)}</b>}
+              {show('match_number') && <span className="badge gold">{fmt('match_number', previewMatchNo)}</span>}
+              {show('category_name') && <span>{fmt('category_name', previewCategory)}</span>}
+              {show('discipline') && <span className="badge cyan">{fmt('discipline', previewDisc)}</span>}
               {show('duration') && <span className="badge">⏱ {fmt('duration', '24:15')}</span>}
-              {show('schedule_time') && <span className="badge">{fmt('schedule_time', '14:30 WIB')}</span>}
+              {show('schedule_time') && <span className="badge">{fmt('schedule_time', previewTime)}</span>}
             </div>
             <div className="row" style={{ justifyContent: 'space-between', background: '#091124', padding: '.55rem .75rem', borderRadius: 8 }}>
               <div className="col" style={{ gap: '.15rem' }}>
                 <div className="row" style={{ gap: '.4rem' }}>
-                  <b>Fajar Alfian / M. Rian Ardianto</b>
-                  {show('details') && <span className="badge gold">{fmt('details', '1')}</span>}
+                  <b>{previewTeamA}</b>
+                  {show('details') && <span className="badge gold">{fmt('details', previewDetA)}</span>}
                   {show('cards') && <span>{fmt('cards', '🟨')}</span>}
                 </div>
-                {show('club') && <span className="small muted">{fmt('club', 'PB SGS / PB Jaya Raya')}</span>}
+                {show('club') && <span className="small muted">{fmt('club', previewClubA)}</span>}
               </div>
               <b style={{ fontSize: 22, color: 'var(--gold)' }}>18</b>
             </div>
             <div className="row" style={{ justifyContent: 'space-between', background: '#091124', padding: '.55rem .75rem', borderRadius: 8 }}>
               <div className="col" style={{ gap: '.15rem' }}>
                 <div className="row" style={{ gap: '.4rem' }}>
-                  <b>Leo Rolly Carnando / Daniel Marthin</b>
-                  {show('details') && <span className="badge gold">{fmt('details', '5')}</span>}
+                  <b>{previewTeamB}</b>
+                  {show('details') && <span className="badge gold">{fmt('details', previewDetB)}</span>}
                 </div>
-                {show('club') && <span className="small muted">{fmt('club', 'PB Djarum')}</span>}
+                {show('club') && <span className="small muted">{fmt('club', previewClubB)}</span>}
               </div>
               <b style={{ fontSize: 22 }}>15</b>
             </div>
@@ -6605,7 +6621,7 @@ export default function AdminPage() {
         <RefereeRosterPanel token={token} notify={notify} />
       ) : activeTab === 'sponsors' ? (
         <div className="col" style={{ gap: '1rem' }}>
-          <DisplayConfigPanel token={token} notify={notify} />
+          <DisplayConfigPanel token={token} activeProfile={activeProfile} matches={matches} notify={notify} />
           <SponsorSettingsPanel token={token} currentUser={currentUser} notify={notify} />
         </div>
       ) : activeTab === 'board' ? (
