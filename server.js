@@ -400,6 +400,30 @@ async function fetchAndIngestUrl(rawUrl, { dryRun = false, sheetName, defaults }
 
   // Restore any finished or live match progress from Google Sheets (`Results` & `SmashPoint_State`) so opening on another laptop continues seamlessly!
   const remoteProgress = embeddedRemoteProgress || (await fetchRemoteProgressFromSheets(rawUrl));
+  if (Array.isArray(remoteProgress?.states)) {
+    const metaRow = remoteProgress.states.find((s) => s.match_number === '__PROFILE_META__');
+    remoteProgress.states = remoteProgress.states.filter((s) => s.match_number !== '__PROFILE_META__');
+    let remoteMeta = remoteProgress.meta || null;
+    if (!remoteMeta && metaRow?.match_json) {
+      try {
+        remoteMeta = JSON.parse(metaRow.match_json);
+      } catch { /* ignore */ }
+    }
+    if (remoteMeta && typeof remoteMeta === 'object') {
+      const activeProf = profileManager.activeProfile(store);
+      if (remoteMeta.status === 'closed' && activeProf?.status !== 'closed') {
+        profileManager.closeTournament(activeProf.id, {
+          closedBy: remoteMeta.closed_by || 'Cloud Sync',
+          closing_notes: remoteMeta.closing_notes || '',
+          venue: remoteMeta.venue || '',
+          chief_referee: remoteMeta.chief_referee || '',
+          committee_head: remoteMeta.committee_head || '',
+        });
+      } else if (remoteMeta.status === 'active' && activeProf?.status === 'closed') {
+        profileManager.reopenTournament(activeProf.id);
+      }
+    }
+  }
   const restored = store.applyRemoteProgress(remoteProgress);
   let restoredReferees = { added: 0, updated: 0 };
   if (Array.isArray(remoteProgress?.referees) && remoteProgress.referees.length > 0) {
@@ -719,6 +743,9 @@ async function handleApi(req, res, url) {
         chief_referee: b.chief_referee,
         committee_head: b.committee_head,
       });
+      if (sheetsExporter.webhookUrl) {
+        sheetsExporter.pushStateSnapshot(store.matches, { meta: profileManager.activeProfile(store) }).catch(() => {});
+      }
       emitAdmin();
       return send(res, 200, {
         ok: true,
@@ -728,6 +755,9 @@ async function handleApi(req, res, url) {
     }
     if (parts[4] === 'reopen' && method === 'POST') {
       profileManager.reopenTournament(profId);
+      if (sheetsExporter.webhookUrl) {
+        sheetsExporter.pushStateSnapshot(store.matches, { meta: profileManager.activeProfile(store) }).catch(() => {});
+      }
       emitAdmin();
       return send(res, 200, {
         ok: true,
