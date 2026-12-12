@@ -6482,15 +6482,41 @@ export default function AdminPage() {
       if (d.active_profile) setActiveProfile(d.active_profile);
       if (d.profiles) setProfiles(d.profiles);
     };
+    const onDelta = (d) => {
+      if (Array.isArray(d?.matches) && d.matches.length > 0) {
+        const patchMap = new Map(d.matches.map((m) => [m.match_number, m]));
+        setMatches((prev) => {
+          let replaced = 0;
+          const next = prev.map((item) => {
+            const updated = patchMap.get(item.match_number);
+            if (updated) {
+              replaced += 1;
+              return updated;
+            }
+            return item;
+          });
+          if (replaced < patchMap.size) {
+            for (const [id, updated] of patchMap.entries()) {
+              if (!prev.some((x) => x.match_number === id)) next.push(updated);
+            }
+          }
+          return next;
+        });
+      }
+      if (d?.exporter) setExporter(d.exporter);
+      if (d?.sync) setSync(d.sync);
+    };
     const onDisc = () => setConnected(false);
     s.on('connect', sub);
     s.on('disconnect', onDisc);
     s.on('admin:state', onState);
+    s.on('admin:delta', onDelta);
     if (s.connected) sub();
     return () => {
       s.off('connect', sub);
       s.off('disconnect', onDisc);
       s.off('admin:state', onState);
+      s.off('admin:delta', onDelta);
     };
   }, [token]);
 

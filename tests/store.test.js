@@ -1123,3 +1123,69 @@ test('SponsorManager: CRUD sponsors, default branding fallback, and Super Admin 
 
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('Performance: O(1) compact undo snapshots, finished undo pruning, and memory-only heartbeat', () => {
+  const dir = fs.mkdtempSync(path.join(process.cwd(), 'tests', '.tmp-perf-'));
+  const store = new Store({ dataDir: dir, courtCount: 8, lockTimeoutMs: 10000, masterPin: '1234' });
+  const csv = `match_number,tournament_name,category_name,discipline,scoring_method,scoring_type,win_point,interval_point,team_a_p1_name,team_a_p2_name,team_a_club,team_a_details,team_b_p1_name,team_b_p2_name,team_b_club,team_b_details,scheduled_date,court_number,scheduled_time
+PERF-1,GOR Besar Open,Beregu,MD,rally_point,continuous,5,0,Andi,Budi,PB A,1,Candra,Dedi,PB B,2,2026-12-12,1,09:00 WIB`;
+  store.upsertMatches(ingest(csv, { courtCount: 8 }).matches);
+  store.flush();
+
+  const dev = 'ref-tablet-01';
+  const lk = store.lock('PERF-1', dev, 'Wasit 1');
+  store.flush();
+
+  // Heartbeat must NOT schedule disk persistence
+  assert.equal(store._saveTimer, null);
+  const hb = store.heartbeat('PERF-1', dev);
+  assert.equal(hb.ok, true);
+  assert.equal(store._saveTimer, null);
+
+  let lastLog = lk.match.last_log_id;
+  let res = store.action('PERF-1', dev, {
+    type: 'SETUP_START',
+    last_log_id: lastLog,
+    payload: {
+      left: 'a',
+      server_id: 'a1',
+      receiver_id: 'b1',
+      positions: { a: { even: 'a1', odd: 'a2' }, b: { even: 'b1', odd: 'b2' } },
+    },
+  });
+  lastLog = res.log.log_id;
+
+  // Score 4 points for A and 3 points for B
+  for (let i = 0; i < 4; i += 1) {
+    res = store.action('PERF-1', dev, { type: 'WIN_RALLY', last_log_id: lastLog, payload: { side: 'left' } });
+    lastLog = res.log.log_id;
+  }
+  for (let i = 0; i < 3; i += 1) {
+    res = store.action('PERF-1', dev, { type: 'WIN_RALLY', last_log_id: lastLog, payload: { side: 'right' } });
+    lastLog = res.log.log_id;
+  }
+
+  // Verify compact undo snapshots do NOT store duplicated rally_history arrays
+  const stackBeforeUndo = store.undo['PERF-1'];
+  assert.ok(stackBeforeUndo.length >= 7);
+  for (const frame of stackBeforeUndo) {
+    assert.equal(Array.isArray(frame.snapshot.live_state.rally_history), false);
+    assert.equal(typeof frame.snapshot.live_state._rally_len, 'number');
+  }
+
+  // Undo last point -> rally_history & score must restore accurately (4-2, 6 rallies)
+  res = store.action('PERF-1', dev, { type: 'UNDO', last_log_id: lastLog });
+  lastLog = res.log.log_id;
+  assert.deepEqual(res.match.live_state.score, { a: 4, b: 2 });
+  assert.equal(res.match.live_state.rally_history.length, 6);
+
+  // Score winning 5th point for A and confirm finish -> undo stack pruned to <= 5 compact frames
+  res = store.action('PERF-1', dev, { type: 'WIN_RALLY', last_log_id: lastLog, payload: { side: 'left' } });
+  lastLog = res.log.log_id;
+  res = store.action('PERF-1', dev, { type: 'CONFIRM_FINISH', last_log_id: lastLog });
+  assert.equal(res.match.session_management.status, 'finished');
+  assert.ok(store.undo['PERF-1'].length <= 5);
+
+  store.flush();
+  fs.rmSync(dir, { recursive: true, force: true });
+});

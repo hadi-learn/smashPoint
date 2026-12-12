@@ -73,26 +73,37 @@ store.on('finished', (match, logs) => {
   sheetsExporter.pushResults(match, logs).catch((e) => console.error('[exporter]', e));
 });
 
-// Auto-sync live match state snapshot to Google Sheets `SmashPoint_State` (debounced 2.5s) when webhook is configured
+// Auto-sync live match state snapshot to Google Sheets `SmashPoint_State` (serialized & debounced 4s) when webhook is configured
 let cloudStateSyncTimer = null;
+let cloudStateInFlight = false;
 const dirtyStateMatches = new Set();
-store.on('change', (m) => {
-  if (!sheetsExporter.webhookUrl || !m?.match_number) return;
-  dirtyStateMatches.add(m.match_number);
-  if (cloudStateSyncTimer) return;
+
+function scheduleCloudStateSync() {
+  if (cloudStateSyncTimer || cloudStateInFlight || !dirtyStateMatches.size || !sheetsExporter.webhookUrl) return;
   cloudStateSyncTimer = setTimeout(async () => {
     cloudStateSyncTimer = null;
-    if (!sheetsExporter.webhookUrl || !dirtyStateMatches.size) return;
+    if (cloudStateInFlight || !sheetsExporter.webhookUrl || !dirtyStateMatches.size) return;
+    cloudStateInFlight = true;
     const ids = Array.from(dirtyStateMatches);
     dirtyStateMatches.clear();
     const list = ids.map((id) => store.get(id)).filter(Boolean);
-    if (!list.length) return;
     try {
-      await sheetsExporter.pushStateSnapshot(list);
+      if (list.length) {
+        await sheetsExporter.pushStateSnapshot(list);
+      }
     } catch {
       // Quietly ignore transient network errors; full sync or finished export will retry
+    } finally {
+      cloudStateInFlight = false;
+      if (dirtyStateMatches.size) scheduleCloudStateSync();
     }
-  }, 2500);
+  }, 4000);
+}
+
+store.on('change', (m) => {
+  if (!sheetsExporter.webhookUrl || !m?.match_number) return;
+  dirtyStateMatches.add(m.match_number);
+  scheduleCloudStateSync();
 });
 
 // ------------------------------------------------------------------ HTTP helpers
@@ -980,14 +991,26 @@ const server = http.createServer();
 const app = next({ dev: !prod, hostname: HOST, port: PORT });
 const nextHandler = app.getRequestHandler();
 
-const io = new Server(server, { cors: { origin: '*' }, destroyUpgrade: false, pingInterval: 10000, pingTimeout: 20000 });
+const io = new Server(server, { cors: { origin: '*' }, destroyUpgrade: false, pingInterval: 15000, pingTimeout: 30000 });
 
-// ---- broadcasting (rooms per match & court so courts don't flood each other)
+// ---- broadcasting (rooms per match & court + delta admin updates so 8+ courts never bottleneck)
+const roomHasListeners = (room) => (io.sockets.adapter.rooms.get(room)?.size || 0) > 0;
+
 let adminTimer = null;
+let adminDeltaTimer = null;
+const pendingAdminDelta = new Map();
+
 function emitAdmin() {
+  pendingAdminDelta.clear();
+  if (adminDeltaTimer) {
+    clearTimeout(adminDeltaTimer);
+    adminDeltaTimer = null;
+  }
+  if (!roomHasListeners('admin')) return;
   if (adminTimer) return;
   adminTimer = setTimeout(() => {
     adminTimer = null;
+    if (!roomHasListeners('admin')) return;
     io.to('admin').emit('admin:state', {
       matches: store.list().map((m) => store.toPublic(m)),
       exporter: sheetsExporter.status(),
@@ -997,14 +1020,46 @@ function emitAdmin() {
     });
   }, 200);
 }
-function emitCourt(court) {
-  if (court) io.to(`court:${court}`).emit('court:state', store.courtSnapshot(court));
+
+function emitAdminDelta(pubMatch) {
+  if (!roomHasListeners('admin') || !pubMatch?.match_number) return;
+  pendingAdminDelta.set(pubMatch.match_number, pubMatch);
+  // If bulk import touched > 15 matches simultaneously, fall back to a single sorted full state
+  if (pendingAdminDelta.size > 15) {
+    emitAdmin();
+    return;
+  }
+  if (adminDeltaTimer || adminTimer) return;
+  adminDeltaTimer = setTimeout(() => {
+    adminDeltaTimer = null;
+    if (!roomHasListeners('admin') || !pendingAdminDelta.size) {
+      pendingAdminDelta.clear();
+      return;
+    }
+    const batch = Array.from(pendingAdminDelta.values());
+    pendingAdminDelta.clear();
+    io.to('admin').emit('admin:delta', {
+      matches: batch,
+      exporter: sheetsExporter.status(),
+      sync: syncStatus(),
+    });
+  }, 180);
 }
+
+function emitCourt(court) {
+  if (court && roomHasListeners(`court:${court}`)) {
+    io.to(`court:${court}`).emit('court:state', store.courtSnapshot(court));
+  }
+}
+
 store.on('change', (m, prevCourt) => {
-  io.to(m.match_number).emit('match:state', store.toPublic(m));
+  const wantMatch = roomHasListeners(m.match_number);
+  const wantAdmin = roomHasListeners('admin');
+  const pub = wantMatch || wantAdmin ? store.toPublic(m) : null;
+  if (wantMatch && pub) io.to(m.match_number).emit('match:state', pub);
   emitCourt(m.court_number);
   if (prevCourt && prevCourt !== m.court_number) emitCourt(prevCourt);
-  emitAdmin();
+  if (wantAdmin && pub) emitAdminDelta(pub);
 });
 store.on('removed', (m) => {
   io.to(m.match_number).emit('match:removed', { match_number: m.match_number });
